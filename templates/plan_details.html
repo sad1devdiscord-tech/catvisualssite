@@ -27,10 +27,13 @@
         <li>Поддержка автообновлений</li>
         <li>{{ plan.support }}</li>
       </ul>
-      <p class="muted">Оплата пока не подключена. Этот экран показывает выбранный план; деньги не списываются и подписка не активируется.</p>
       {% if user %}
-        <a class="secondary-button" href="{{ url_for('home') }}">Вернуться в кабинет</a>
+        <form method="post" action="{{ url_for('pay_for_plan', plan_slug=request.view_args['plan_slug']) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="primary-button" type="submit">Перейти к оплате</button>
+        </form>
       {% else %}
+        <p class="muted">Для покупки сначала войди в аккаунт.</p>
         <a class="primary-button" href="{{ url_for('login') }}">Войти в аккаунт</a>
       {% endif %}
     </section>

@@ -1,10 +1,16 @@
 import hmac
 import hashlib
+import json
 import os
 import secrets
 import sqlite3
+import calendar
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from urllib.parse import urlparse, urlencode
+from urllib.request import Request, urlopen
+from urllib.error import URLError, HTTPError
 
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -87,6 +93,35 @@ def create_tables():
                 FOREIGN KEY(approved_user_id) REFERENCES users(id)
             )
         """)
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS payment_orders (
+                id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                plan_slug TEXT,
+                amount_kopeks INTEGER NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'RUB',
+                provider_bill_id TEXT,
+                access_until TEXT,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                paid_at TEXT,
+                FOREIGN KEY(user_id) REFERENCES users(id)
+            )
+        """)
+        order_columns = {row["name"] for row in database.execute("PRAGMA table_info(payment_orders)")}
+        if "access_until" not in order_columns:
+            database.execute("ALTER TABLE payment_orders ADD COLUMN access_until TEXT")
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS payment_adjustments (
+                provider_event_id TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                amount_kopeks INTEGER NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(order_id) REFERENCES payment_orders(id)
+            )
+        """)
 
 
 def current_user():
@@ -97,6 +132,9 @@ def current_user():
         user = database.execute("""
             SELECT id, username, email, description, balance_kopeks, created_at,
                    CASE WHEN lifetime_access = 1 OR subscription_ends_at > CURRENT_TIMESTAMP
+                     OR EXISTS (SELECT 1 FROM payment_orders AS p WHERE p.user_id = users.id
+                       AND p.kind = 'plan' AND p.status = 'paid'
+                       AND (p.plan_slug = 'lifetime' OR p.access_until > CURRENT_TIMESTAMP))
                      THEN 1 ELSE 0 END AS has_client_access
             FROM users WHERE id = ?
         """, (user_id,)).fetchone()
@@ -128,6 +166,242 @@ PLAN_CATALOG = {
     "lifetime": {"name": "Навсегда", "price": 550, "old_price": 700, "support": "Приоритетная поддержка 24/7"},
 }
 
+PALLY_API_BASE = "https://pal24.pro/api/v1"
+
+
+def private_setting(filename):
+    path = BASE_DIR / filename
+    return path.read_text().strip() if path.exists() else ""
+
+
+def pally_api(method, path, values=None):
+    token = private_setting("pally_api_token")
+    if not token:
+        raise RuntimeError("Pally API token is not configured")
+    values = values or {}
+    url = PALLY_API_BASE + path
+    body = None
+    if method == "GET" and values:
+        url += "?" + urlencode(values)
+    elif method == "POST":
+        body = urlencode(values).encode("utf-8")
+    headers = {"Authorization": "Bearer " + token}
+    if body is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    req = Request(url, data=body, headers=headers, method=method)
+    with urlopen(req, timeout=15) as result:
+        data = result.read(1024 * 1024)
+    answer = json.loads(data.decode("utf-8"))
+    if not isinstance(answer, dict):
+        raise RuntimeError("Invalid Pally API response")
+    return answer
+
+
+def amount_to_kopeks(raw):
+    try:
+        value = Decimal(str(raw)) * 100
+        if not value.is_finite() or value != value.to_integral_value():
+            return None
+        return int(value)
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def add_calendar_months(start, months):
+    month_index = start.year * 12 + start.month - 1 + months
+    year, month_zero = divmod(month_index, 12)
+    month = month_zero + 1
+    day = min(start.day, calendar.monthrange(year, month)[1])
+    return start.replace(year=year, month=month, day=day)
+
+
+def create_pally_order(user, kind, amount_kopeks, plan_slug=None):
+    shop_id = private_setting("pally_shop_id")
+    if not shop_id or not private_setting("pally_api_token"):
+        raise RuntimeError("Pally credentials are not configured")
+    order_id = secrets.token_hex(16)
+    with get_database() as database:
+        database.execute("""
+            INSERT INTO payment_orders (id, user_id, kind, plan_slug, amount_kopeks)
+            VALUES (?, ?, ?, ?, ?)
+        """, (order_id, user["id"], kind, plan_slug, amount_kopeks))
+    answer = pally_api("POST", "/bill/create", {
+        "amount": "{:.2f}".format(Decimal(amount_kopeks) / 100),
+        "order_id": order_id,
+        "description": "Cat Visuals: " + ("баланс" if kind == "balance" else PLAN_CATALOG[plan_slug]["name"]),
+        "type": "normal",
+        "shop_id": shop_id,
+        "currency_in": "RUB",
+        "custom": str(user["id"]),
+        "payer_email": user["email"],
+    })
+    if str(answer.get("success", "")).lower() not in ("true", "1"):
+        raise RuntimeError("Pally bill creation failed")
+    bill_id = str(answer.get("bill_id", ""))
+    payment_url = str(answer.get("link_page_url") or answer.get("link_url") or "")
+    parsed = urlparse(payment_url)
+    if not bill_id or parsed.scheme != "https" or parsed.hostname not in ("pally.info", "pal24.pro"):
+        raise RuntimeError("Pally returned an invalid bill")
+    with get_database() as database:
+        database.execute("UPDATE payment_orders SET provider_bill_id = ? WHERE id = ?", (bill_id, order_id))
+    return payment_url
+
+
+def pally_webhook_data():
+    if request.is_json:
+        value = request.get_json(silent=True)
+        return value if isinstance(value, dict) else {}
+    return request.form.to_dict()
+
+
+def pally_signature(parts, supplied):
+    key = private_setting("pally_webhook_key") or private_setting("pally_api_token")
+    if not key or not supplied:
+        return False
+    expected = hashlib.md5((":".join(parts) + ":" + key).encode("utf-8")).hexdigest().upper()
+    return hmac.compare_digest(expected, str(supplied).upper())
+
+
+def payment_order(order_id):
+    with get_database() as database:
+        return database.execute("SELECT * FROM payment_orders WHERE id = ?", (order_id,)).fetchone()
+
+
+@app.post("/payment/pally/result")
+def pally_result():
+    data = pally_webhook_data()
+    order_id = str(data.get("InvId", ""))
+    raw_amount = str(data.get("OutSum", ""))
+    order = payment_order(order_id)
+    if not order or not pally_signature([raw_amount, order_id], data.get("SignatureValue")):
+        abort(403)
+    if (amount_to_kopeks(raw_amount) != order["amount_kopeks"]
+            or str(data.get("CurrencyIn", "")).upper() != "RUB"
+            or (data.get("custom") and str(data["custom"]) != str(order["user_id"]))):
+        abort(400)
+    status = str(data.get("Status", "")).upper()
+    if status not in ("SUCCESS", "OVERPAID"):
+        return "IGNORED"
+    if order["status"] == "paid":
+        return "YES"
+    if order["status"] not in ("pending", "failed") or not order["provider_bill_id"]:
+        abort(409)
+    try:
+        provider = pally_api("GET", "/bill/status", {"id": order["provider_bill_id"]})
+    except (OSError, ValueError, RuntimeError, HTTPError, URLError):
+        app.logger.exception("Could not verify Pally bill status")
+        return "TEMPORARY ERROR", 503
+    if (str(provider.get("status", "")).upper() not in ("SUCCESS", "OVERPAID")
+            or str(provider.get("id", "")) != order["provider_bill_id"]
+            or str(provider.get("order_id", "")) != order_id
+            or str(provider.get("currency_in", "")).upper() != "RUB"
+            or amount_to_kopeks(provider.get("amount")) != order["amount_kopeks"]):
+        return "PAYMENT NOT VERIFIED", 409
+
+    database = get_database()
+    try:
+        database.execute("BEGIN IMMEDIATE")
+        current = database.execute("SELECT * FROM payment_orders WHERE id = ?", (order_id,)).fetchone()
+        if current["status"] == "paid":
+            return "YES"
+        if current["status"] not in ("pending", "failed"):
+            abort(409)
+        if current["kind"] == "balance":
+            database.execute("UPDATE users SET balance_kopeks = balance_kopeks + ? WHERE id = ?",
+                             (current["amount_kopeks"], current["user_id"]))
+            access_until = None
+        else:
+            access_until = None
+            if current["plan_slug"] != "lifetime":
+                now = datetime.utcnow()
+                previous = database.execute("""
+                    SELECT MAX(access_until) FROM payment_orders
+                    WHERE user_id = ? AND kind = 'plan' AND status = 'paid'
+                """, (current["user_id"],)).fetchone()[0]
+                manual = database.execute("SELECT subscription_ends_at FROM users WHERE id = ?",
+                                          (current["user_id"],)).fetchone()[0]
+                for value in (previous, manual):
+                    if value:
+                        try:
+                            now = max(now, datetime.fromisoformat(value))
+                        except ValueError:
+                            pass
+                months = 1 if current["plan_slug"] == "month" else 3
+                access_until = add_calendar_months(now, months).strftime("%Y-%m-%d %H:%M:%S")
+        database.execute("""
+            UPDATE payment_orders SET status = 'paid', paid_at = CURRENT_TIMESTAMP,
+              access_until = ? WHERE id = ?
+        """, (access_until, order_id))
+        database.commit()
+    finally:
+        database.close()
+    return "YES"
+
+
+def pally_reversal(kind):
+    data = pally_webhook_data()
+    order_id = str(data.get("InvId", ""))
+    bill_id = str(data.get("BillId", ""))
+    payment_id = str(data.get("PaymentId", ""))
+    event_id = str(data.get("Id", ""))
+    order = payment_order(order_id)
+    if not order or not bill_id or not payment_id or not event_id or bill_id != order["provider_bill_id"]:
+        abort(400)
+    if kind == "refund":
+        raw_amount = str(data.get("Amount", ""))
+        currency = str(data.get("Currency", ""))
+        parts = [raw_amount, currency, bill_id, payment_id, event_id]
+        amount = amount_to_kopeks(raw_amount)
+        if currency.upper() != "RUB" or amount is None or amount <= 0:
+            abort(400)
+    else:
+        parts = [bill_id, payment_id, event_id]
+        amount = None
+    if not pally_signature(parts, data.get("SignatureValue")):
+        abort(403)
+    if str(data.get("Status", "")).upper() != "SUCCESS":
+        return "IGNORED"
+    event_key = kind + ":" + event_id
+    database = get_database()
+    try:
+        database.execute("BEGIN IMMEDIATE")
+        if database.execute("SELECT 1 FROM payment_adjustments WHERE provider_event_id = ?", (event_key,)).fetchone():
+            return "YES"
+        current = database.execute("SELECT * FROM payment_orders WHERE id = ?", (order_id,)).fetchone()
+        if current["status"] not in ("paid", "partially_refunded", "refunded"):
+            return "NOT PAID", 409
+        adjusted = database.execute("SELECT COALESCE(SUM(amount_kopeks), 0) FROM payment_adjustments WHERE order_id = ?",
+                                    (order_id,)).fetchone()[0]
+        remaining = max(0, current["amount_kopeks"] - adjusted)
+        if kind == "refund" and amount > remaining:
+            abort(400)
+        if kind == "chargeback":
+            amount = remaining
+        database.execute("""
+            INSERT INTO payment_adjustments (provider_event_id, order_id, kind, amount_kopeks)
+            VALUES (?, ?, ?, ?)
+        """, (event_key, order_id, kind, amount))
+        if current["kind"] == "balance" and amount:
+            database.execute("UPDATE users SET balance_kopeks = balance_kopeks - ? WHERE id = ?",
+                             (amount, current["user_id"]))
+        new_status = "chargeback" if kind == "chargeback" else (
+            "refunded" if amount == remaining else "partially_refunded")
+        database.execute("UPDATE payment_orders SET status = ? WHERE id = ?", (new_status, order_id))
+        database.commit()
+    finally:
+        database.close()
+    return "YES"
+
+
+@app.post("/payment/pally/refund")
+def pally_refund():
+    return pally_reversal("refund")
+
+
+@app.post("/payment/pally/chargeback")
+def pally_chargeback():
+    return pally_reversal("chargeback")
+
 
 def check_csrf():
     supplied = request.form.get("csrf_token", "")
@@ -150,8 +424,18 @@ def launcher_user():
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     with get_database() as database:
         return database.execute("""
-            SELECT u.id, u.username, u.subscription_ends_at, u.lifetime_access,
+            SELECT u.id, u.username,
+                   (SELECT MAX(access_until) FROM payment_orders AS p
+                     WHERE p.user_id = u.id AND p.kind = 'plan' AND p.status = 'paid') AS paid_access_until,
+                   u.subscription_ends_at,
+                   CASE WHEN u.lifetime_access = 1 OR EXISTS
+                     (SELECT 1 FROM payment_orders AS p WHERE p.user_id = u.id
+                       AND p.kind = 'plan' AND p.plan_slug = 'lifetime' AND p.status = 'paid')
+                     THEN 1 ELSE 0 END AS lifetime_access,
                    CASE WHEN u.lifetime_access = 1 OR u.subscription_ends_at > CURRENT_TIMESTAMP
+                     OR EXISTS (SELECT 1 FROM payment_orders AS p WHERE p.user_id = u.id
+                       AND p.kind = 'plan' AND p.status = 'paid'
+                       AND (p.plan_slug = 'lifetime' OR p.access_until > CURRENT_TIMESTAMP))
                      THEN 1 ELSE 0 END AS has_client_access
             FROM launcher_tokens AS t
             JOIN users AS u ON u.id = t.user_id
@@ -294,7 +578,10 @@ def launcher_me():
         "username": user["username"],
         "access_active": bool(user["has_client_access"]),
         "lifetime_access": bool(user["lifetime_access"]),
-        "subscription_ends_at": user["subscription_ends_at"],
+        "subscription_ends_at": max(
+            (value for value in (user["subscription_ends_at"], user["paid_access_until"]) if value),
+            default=None,
+        ),
     })
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -327,11 +614,15 @@ def session_status():
     return response
 
 
-@app.get("/")
+@app.route("/", methods=["GET", "POST"])
 def home():
+    if request.method == "POST":
+        return redirect(url_for("home", payment="returned"), code=303)
     user, redirect_response = require_user()
     if redirect_response:
         return redirect_response
+    if request.args.get("payment") == "returned":
+        flash("Возврат с оплаты выполнен. Баланс или подписка обновятся после подтверждения платежа Pally.")
     return render_template("dashboard.html", user=user)
 
 
@@ -416,11 +707,15 @@ def edit_profile():
     return render_template("edit_profile.html", user=user)
 
 
-@app.get("/topup")
+@app.route("/topup", methods=["GET", "POST"])
 def topup():
+    if request.method == "POST":
+        return redirect(url_for("topup", payment="failed"), code=303)
     user, redirect_response = require_user()
     if redirect_response:
         return redirect_response
+    if request.args.get("payment") == "failed":
+        flash("Платёж не завершён. Попробуй ещё раз или выбери другую сумму.")
     return render_template("topup.html", user=user)
 
 
@@ -444,6 +739,24 @@ def plan_details(plan_slug):
     return render_template("plan_details.html", plan=plan, user=current_user())
 
 
+@app.post("/plans/<plan_slug>/pay")
+def pay_for_plan(plan_slug):
+    user, redirect_response = require_user()
+    if redirect_response:
+        return redirect_response
+    plan = PLAN_CATALOG.get(plan_slug)
+    if plan is None:
+        abort(404)
+    check_csrf()
+    try:
+        payment_url = create_pally_order(user, "plan", plan["price"] * 100, plan_slug)
+    except (OSError, ValueError, RuntimeError, HTTPError, URLError):
+        app.logger.exception("Could not create Pally plan bill")
+        flash("Платёж временно недоступен. Попробуй позже.")
+        return redirect(url_for("plan_details", plan_slug=plan_slug))
+    return redirect(payment_url, code=303)
+
+
 @app.post("/topup/select")
 def select_topup():
     user, redirect_response = require_user()
@@ -456,9 +769,14 @@ def select_topup():
         amount = 0
     if not 1 <= amount <= 100000:
         flash("Укажи сумму от 1 до 100 000 ₽.")
-    else:
-        flash("Выбрано {} ₽. Приём платежей пока не подключён; баланс не изменён.".format(amount))
-    return redirect(url_for("topup"))
+        return redirect(url_for("topup"))
+    try:
+        payment_url = create_pally_order(user, "balance", amount * 100)
+    except (OSError, ValueError, RuntimeError, HTTPError, URLError):
+        app.logger.exception("Could not create Pally balance bill")
+        flash("Платёж временно недоступен. Попробуй позже.")
+        return redirect(url_for("topup"))
+    return redirect(payment_url, code=303)
 
 
 @app.post("/promo")

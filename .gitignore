@@ -1,0 +1,7 @@
+secret_key
+catvisuals.sqlite3
+pally_shop_id
+pally_api_token
+pally_webhook_key
+__pycache__/
+*.pyc

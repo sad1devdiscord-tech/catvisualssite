@@ -6,7 +6,7 @@
   <div class="topup-grid">
     <section class="form-panel">
       <h2>Выбери сумму</h2>
-      <p class="muted">Пополнение через платёжный сервис появится позже. Выбор суммы сейчас не списывает деньги.</p>
+      <p class="muted">Выбери сумму и перейди к безопасной оплате через Pally. Баланс изменится только после подтверждения платежа.</p>
       <form method="post" action="{{ url_for('select_topup') }}" id="topup-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="amount-grid" role="group" aria-label="Сумма пополнения">
@@ -16,7 +16,7 @@
         </div>
         <label class="field-label" for="custom-amount">Или своя сумма, ₽</label>
         <input class="text-input" id="custom-amount" type="number" min="1" max="100000" step="1" inputmode="numeric" placeholder="Введи сумму">
-        <button class="primary-button" type="submit">Продолжить</button>
+        <button class="primary-button" type="submit">Перейти к оплате</button>
       </form>
     </section>
     <section class="form-panel promo-panel">
