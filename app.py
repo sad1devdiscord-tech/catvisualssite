@@ -1,8 +1,9 @@
 import hmac
+import hashlib
 import os
 import secrets
 import sqlite3
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
@@ -61,6 +62,24 @@ def create_tables():
                 FOREIGN KEY(user_id) REFERENCES users(id)
             )
         """)
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS launcher_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                expires_at TEXT NOT NULL,
+                revoked_at TEXT,
+                FOREIGN KEY(user_id) REFERENCES users(id)
+            )
+        """)
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS launcher_login_attempts (
+                identifier TEXT PRIMARY KEY,
+                failures INTEGER NOT NULL,
+                window_start TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
 
 
 def current_user():
@@ -108,6 +127,104 @@ def check_csrf():
     expected = session.get("csrf_token", "")
     if not expected or not hmac.compare_digest(supplied, expected):
         abort(400, "Неверный токен формы. Обнови страницу и повтори попытку.")
+
+
+def launcher_bearer_token():
+    scheme, _, value = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not value or len(value) > 200:
+        return None
+    return value.strip()
+
+
+def launcher_user():
+    token = launcher_bearer_token()
+    if not token:
+        return None
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with get_database() as database:
+        return database.execute("""
+            SELECT u.id, u.username, u.subscription_ends_at, u.lifetime_access,
+                   CASE WHEN u.lifetime_access = 1 OR u.subscription_ends_at > CURRENT_TIMESTAMP
+                     THEN 1 ELSE 0 END AS has_client_access
+            FROM launcher_tokens AS t
+            JOIN users AS u ON u.id = t.user_id
+            WHERE t.token_hash = ? AND t.revoked_at IS NULL
+              AND t.expires_at > CURRENT_TIMESTAMP
+        """, (token_hash,)).fetchone()
+
+
+@app.post("/api/launcher/login")
+def launcher_login():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Ожидается JSON с email и password."}), 400
+    email = str(payload.get("email", "")).strip().lower()
+    password = payload.get("password", "")
+    if not isinstance(password, str) or not email or len(email) > 254 or len(password) > 1024:
+        return jsonify({"error": "Неверная почта или пароль."}), 400
+
+    identifier = hashlib.sha256((request.remote_addr or "unknown").encode("utf-8") + b"|" + email.encode("utf-8")).hexdigest()
+    with get_database() as database:
+        attempts = database.execute("""
+            SELECT failures FROM launcher_login_attempts
+            WHERE identifier = ? AND window_start > datetime('now', '-15 minutes')
+        """, (identifier,)).fetchone()
+        if attempts and attempts["failures"] >= 8:
+            response = jsonify({"error": "Слишком много попыток. Попробуй через 15 минут."})
+            response.headers["Retry-After"] = "900"
+            return response, 429
+        user = database.execute(
+            "SELECT id, password_hash FROM users WHERE email = ?", (email,)
+        ).fetchone()
+        if not user or not check_password_hash(user["password_hash"], password):
+            if attempts:
+                database.execute("UPDATE launcher_login_attempts SET failures = failures + 1 WHERE identifier = ?", (identifier,))
+            else:
+                database.execute("INSERT OR REPLACE INTO launcher_login_attempts (identifier, failures, window_start) VALUES (?, 1, CURRENT_TIMESTAMP)", (identifier,))
+            return jsonify({"error": "Неверная почта или пароль."}), 401
+
+        database.execute("DELETE FROM launcher_login_attempts WHERE identifier = ?", (identifier,))
+        token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        expires_at = (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+        database.execute(
+            "INSERT INTO launcher_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
+            (user["id"], token_hash, expires_at),
+        )
+    response = jsonify({"token": token, "token_type": "Bearer", "expires_at": expires_at})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/launcher/me")
+def launcher_me():
+    user = launcher_user()
+    if user is None:
+        return jsonify({"error": "Токен недействителен или истёк."}), 401
+    response = jsonify({
+        "user_id": user["id"],
+        "username": user["username"],
+        "access_active": bool(user["has_client_access"]),
+        "lifetime_access": bool(user["lifetime_access"]),
+        "subscription_ends_at": user["subscription_ends_at"],
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/launcher/logout")
+def launcher_logout():
+    user = launcher_user()
+    token = launcher_bearer_token()
+    if user is None or token is None:
+        return jsonify({"error": "Токен недействителен или истёк."}), 401
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with get_database() as database:
+        database.execute(
+            "UPDATE launcher_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = ?",
+            (token_hash,),
+        )
+    return jsonify({"ok": True})
 
 
 @app.get("/api/session")
