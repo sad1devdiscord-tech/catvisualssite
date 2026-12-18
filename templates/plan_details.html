@@ -20,6 +20,9 @@
   <main class="account-container plan-details-page">
     <a class="back-link" href="/#plans">← Вернуться к планам</a>
     <div class="page-heading"><span class="eyebrow">Выбранный план</span><h1>{{ plan.name }}</h1></div>
+    {% with messages = get_flashed_messages() %}
+      {% if messages %}<div class="messages" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+    {% endwith %}
     <section class="form-panel plan-details-card">
       <div class="plan-details-price"><s>{{ plan.old_price }} ₽</s><strong>{{ plan.price }} ₽</strong></div>
       <ul class="plan-details-list">
