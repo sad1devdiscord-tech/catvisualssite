@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ plan.name }} — Cat Visuals</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span>Cat Visuals</span></a>
+    <nav class="topnav" aria-label="Основное меню">
+      <a href="/">Главная</a>
+      <a href="/#plans" class="selected">Планы</a>
+      {% if user %}<a href="{{ url_for('home') }}">Мой аккаунт</a>{% endif %}
+    </nav>
+    {% if user %}<a class="top-profile" href="{{ url_for('home') }}">{{ user['username'] }}</a>{% else %}<a class="secondary-button" href="{{ url_for('login') }}">Войти</a>{% endif %}
+  </header>
+
+  <main class="account-container plan-details-page">
+    <a class="back-link" href="/#plans">← Вернуться к планам</a>
+    <div class="page-heading"><span class="eyebrow">Выбранный план</span><h1>{{ plan.name }}</h1></div>
+    <section class="form-panel plan-details-card">
+      <div class="plan-details-price"><s>{{ plan.old_price }} ₽</s><strong>{{ plan.price }} ₽</strong></div>
+      <ul class="plan-details-list">
+        <li>Доступен весь клиент</li>
+        <li>Поддержка автообновлений</li>
+        <li>{{ plan.support }}</li>
+      </ul>
+      <p class="muted">Оплата пока не подключена. Этот экран показывает выбранный план; деньги не списываются и подписка не активируется.</p>
+      {% if user %}
+        <a class="secondary-button" href="{{ url_for('home') }}">Вернуться в кабинет</a>
+      {% else %}
+        <a class="primary-button" href="{{ url_for('login') }}">Войти в аккаунт</a>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

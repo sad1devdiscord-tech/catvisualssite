@@ -27,3 +27,4 @@
 .client-download .primary-button,.client-download .secondary-button{flex:none}
 .download-disabled{opacity:.55;cursor:not-allowed;pointer-events:none}
 @media(max-width:600px){.client-download{align-items:stretch;flex-direction:column}.client-download .primary-button,.client-download .secondary-button{width:100%}}
+.plan-details-page{max-width:760px}.plan-details-card{max-width:560px}.plan-details-price{display:flex;align-items:baseline;gap:14px;margin-bottom:24px}.plan-details-price s{color:#9690a6}.plan-details-price strong{font-size:42px}.plan-details-list{display:grid;gap:12px;padding-left:22px;margin:0 0 26px}.plan-details-list li::marker{color:#a58bff}

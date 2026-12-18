@@ -96,6 +96,12 @@ def csrf_token():
 
 app.jinja_env.globals["csrf_token"] = csrf_token
 
+PLAN_CATALOG = {
+    "month": {"name": "1 месяц", "price": 100, "old_price": 150, "support": "Стандартная поддержка"},
+    "quarter": {"name": "3 месяца", "price": 350, "old_price": 400, "support": "Стандартная поддержка"},
+    "lifetime": {"name": "Навсегда", "price": 550, "old_price": 700, "support": "Приоритетная поддержка 24/7"},
+}
+
 
 def check_csrf():
     supplied = request.form.get("csrf_token", "")
@@ -222,6 +228,14 @@ def download_client():
         return redirect(url_for("home"))
     flash("Лаунчер пока готовится. Ссылка для скачивания появится здесь позже.")
     return redirect(url_for("home"))
+
+
+@app.get("/plans/<plan_slug>")
+def plan_details(plan_slug):
+    plan = PLAN_CATALOG.get(plan_slug)
+    if plan is None:
+        abort(404)
+    return render_template("plan_details.html", plan=plan, user=current_user())
 
 
 @app.post("/topup/select")
