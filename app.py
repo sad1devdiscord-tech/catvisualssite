@@ -420,7 +420,11 @@ def check_csrf():
 
 
 def launcher_bearer_token():
-    scheme, _, value = request.headers.get("Authorization", "").partition(" ")
+    # Some CGI hosts omit Authorization before invoking Flask.
+    authorization = request.headers.get("Authorization")
+    if authorization is None:
+        authorization = request.headers.get("X-CatVisuals-Authorization", "")
+    scheme, _, value = authorization.partition(" ")
     if scheme.lower() != "bearer" or not value or len(value) > 200:
         return None
     return value.strip()
