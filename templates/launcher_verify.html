@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Вход в лаунчер — Cat Visuals</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span>Cat Visuals</span></a>
+    <a class="top-profile" href="{{ url_for('home') }}">Мой аккаунт</a>
+  </header>
+
+  <main class="account-container launcher-verify-page">
+    <section class="form-panel launcher-verify-card">
+      <span class="eyebrow">Cat Visuals Launcher</span>
+      <h1>Вход через сайт</h1>
+      {% if approved %}
+        <p class="muted">Вход подтверждён. Вернись в лаунчер — он завершит авторизацию автоматически.</p>
+      {% else %}
+        <p class="muted">Подтверди, что хочешь войти в лаунчер с этим аккаунтом.</p>
+      {% endif %}
+
+      <div class="launcher-account-bar">
+        <span class="launcher-account-avatar" aria-hidden="true">✦</span>
+        <div class="launcher-account-name"><strong>{{ user['username'] }}</strong><span>UID {{ user['id'] }}</span></div>
+        {% if not approved %}<a class="launcher-switch" href="{{ url_for('launcher_switch_account', user_code=user_code) }}">Это не вы?</a>{% endif %}
+      </div>
+
+      {% if not approved %}
+        <form method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="primary-button launcher-confirm" type="submit">Подтвердить вход</button>
+        </form>
+      {% else %}
+        <a class="secondary-button" href="{{ url_for('home') }}">Перейти в кабинет</a>
+      {% endif %}
+      <p class="launcher-security-note">Подтверждай вход только если сам открыл эту страницу из лаунчера.</p>
+    </section>
+  </main>
+</body>
+</html>

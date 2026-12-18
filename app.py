@@ -74,10 +74,17 @@ def create_tables():
             )
         """)
         database.execute("""
-            CREATE TABLE IF NOT EXISTS launcher_login_attempts (
-                identifier TEXT PRIMARY KEY,
-                failures INTEGER NOT NULL,
-                window_start TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            CREATE TABLE IF NOT EXISTS launcher_device_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_code_hash TEXT NOT NULL UNIQUE,
+                user_code TEXT NOT NULL UNIQUE,
+                created_ip_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                expires_at TEXT NOT NULL,
+                approved_user_id INTEGER,
+                approved_at TEXT,
+                consumed_at TEXT,
+                FOREIGN KEY(approved_user_id) REFERENCES users(id)
             )
         """)
 
@@ -153,45 +160,126 @@ def launcher_user():
         """, (token_hash,)).fetchone()
 
 
-@app.post("/api/launcher/login")
-def launcher_login():
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
-        return jsonify({"error": "Ожидается JSON с email и password."}), 400
-    email = str(payload.get("email", "")).strip().lower()
-    password = payload.get("password", "")
-    if not isinstance(password, str) or not email or len(email) > 254 or len(password) > 1024:
-        return jsonify({"error": "Неверная почта или пароль."}), 400
+LAUNCHER_CLIENT_ID = "catvisuals-launcher"
+LAUNCHER_SITE_ORIGIN = "https://catvisuals.ru"
 
-    identifier = hashlib.sha256((request.remote_addr or "unknown").encode("utf-8") + b"|" + email.encode("utf-8")).hexdigest()
+
+def device_request_for_code(user_code):
     with get_database() as database:
-        attempts = database.execute("""
-            SELECT failures FROM launcher_login_attempts
-            WHERE identifier = ? AND window_start > datetime('now', '-15 minutes')
-        """, (identifier,)).fetchone()
-        if attempts and attempts["failures"] >= 8:
-            response = jsonify({"error": "Слишком много попыток. Попробуй через 15 минут."})
-            response.headers["Retry-After"] = "900"
-            return response, 429
-        user = database.execute(
-            "SELECT id, password_hash FROM users WHERE email = ?", (email,)
-        ).fetchone()
-        if not user or not check_password_hash(user["password_hash"], password):
-            if attempts:
-                database.execute("UPDATE launcher_login_attempts SET failures = failures + 1 WHERE identifier = ?", (identifier,))
-            else:
-                database.execute("INSERT OR REPLACE INTO launcher_login_attempts (identifier, failures, window_start) VALUES (?, 1, CURRENT_TIMESTAMP)", (identifier,))
-            return jsonify({"error": "Неверная почта или пароль."}), 401
+        return database.execute("""
+            SELECT id, user_code, approved_user_id, consumed_at
+            FROM launcher_device_requests
+            WHERE user_code = ? AND expires_at > CURRENT_TIMESTAMP
+        """, (user_code,)).fetchone()
 
-        database.execute("DELETE FROM launcher_login_attempts WHERE identifier = ?", (identifier,))
+
+@app.post("/api/launcher/device/start")
+def launcher_device_start():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or payload.get("client_id") != LAUNCHER_CLIENT_ID:
+        return jsonify({"error": "Неизвестный лаунчер."}), 400
+    ip_hash = hashlib.sha256((request.remote_addr or "unknown").encode("utf-8")).hexdigest()
+    with get_database() as database:
+        database.execute("DELETE FROM launcher_device_requests WHERE expires_at <= CURRENT_TIMESTAMP")
+        count = database.execute("""
+            SELECT COUNT(*) FROM launcher_device_requests
+            WHERE created_ip_hash = ? AND consumed_at IS NULL
+        """, (ip_hash,)).fetchone()[0]
+        if count >= 20:
+            return jsonify({"error": "Слишком много запросов. Попробуй позже."}), 429
+        device_code = secrets.token_urlsafe(32)
+        device_hash = hashlib.sha256(device_code.encode("utf-8")).hexdigest()
+        alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        user_code = "".join(secrets.choice(alphabet) for _ in range(12))
+        expires_at = (datetime.utcnow() + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+        database.execute("""
+            INSERT INTO launcher_device_requests
+              (device_code_hash, user_code, created_ip_hash, expires_at)
+            VALUES (?, ?, ?, ?)
+        """, (device_hash, user_code, ip_hash, expires_at))
+    verification_path = url_for("launcher_verify", user_code=user_code)
+    response = jsonify({
+        "device_code": device_code,
+        "user_code": user_code,
+        "verification_url": LAUNCHER_SITE_ORIGIN + verification_path,
+        "expires_in": 600,
+        "interval": 3,
+    })
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/launcher/verify/<user_code>", methods=["GET", "POST"])
+def launcher_verify(user_code):
+    pending = device_request_for_code(user_code)
+    if pending is None or pending["consumed_at"] is not None:
+        abort(404, "Запрос входа не найден или срок его действия истёк.")
+    user = current_user()
+    if user is None:
+        session["after_login"] = url_for("launcher_verify", user_code=user_code)
+        return redirect(url_for("login"))
+    if pending["approved_user_id"] is not None and pending["approved_user_id"] != user["id"]:
+        abort(409, "Вход уже подтверждён другим аккаунтом.")
+    if request.method == "POST":
+        check_csrf()
+        with get_database() as database:
+            database.execute("""
+                UPDATE launcher_device_requests
+                SET approved_user_id = ?, approved_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND approved_user_id IS NULL
+                  AND consumed_at IS NULL AND expires_at > CURRENT_TIMESTAMP
+            """, (user["id"], pending["id"]))
+        return redirect(url_for("launcher_verify", user_code=user_code))
+    return render_template("launcher_verify.html", user=user, user_code=user_code,
+                           approved=pending["approved_user_id"] is not None)
+
+
+@app.get("/launcher/switch/<user_code>")
+def launcher_switch_account(user_code):
+    pending = device_request_for_code(user_code)
+    if pending is None or pending["approved_user_id"] is not None:
+        abort(404)
+    session.clear()
+    session["after_login"] = url_for("launcher_verify", user_code=user_code)
+    return redirect(url_for("login"))
+
+
+@app.post("/api/launcher/device/poll")
+def launcher_device_poll():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or payload.get("client_id") != LAUNCHER_CLIENT_ID:
+        return jsonify({"error": "Неизвестный лаунчер."}), 400
+    device_code = payload.get("device_code")
+    if not isinstance(device_code, str) or not 30 <= len(device_code) <= 200:
+        return jsonify({"error": "Неверный код устройства."}), 400
+    device_hash = hashlib.sha256(device_code.encode("utf-8")).hexdigest()
+    database = get_database()
+    try:
+        database.execute("BEGIN IMMEDIATE")
+        pending = database.execute("""
+            SELECT id, approved_user_id, consumed_at, expires_at
+            FROM launcher_device_requests WHERE device_code_hash = ?
+        """, (device_hash,)).fetchone()
+        if pending is None:
+            return jsonify({"error": "Запрос входа не найден."}), 404
+        if pending["expires_at"] <= datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"):
+            return jsonify({"error": "Срок подтверждения истёк."}), 410
+        if pending["consumed_at"] is not None:
+            return jsonify({"error": "Код уже использован."}), 410
+        if pending["approved_user_id"] is None:
+            return jsonify({"status": "pending"}), 202
         token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires_at = (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+        database.execute("UPDATE launcher_device_requests SET consumed_at = CURRENT_TIMESTAMP WHERE id = ?", (pending["id"],))
         database.execute(
             "INSERT INTO launcher_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)",
-            (user["id"], token_hash, expires_at),
+            (pending["approved_user_id"], token_hash, expires_at),
         )
-    response = jsonify({"token": token, "token_type": "Bearer", "expires_at": expires_at})
+        database.commit()
+    finally:
+        database.close()
+    response = jsonify({"status": "approved", "token": token, "token_type": "Bearer", "expires_at": expires_at})
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -285,11 +373,12 @@ def login():
                 "SELECT id, password_hash FROM users WHERE email = ?", (email,)
             ).fetchone()
         if user and check_password_hash(user["password_hash"], password):
+            after_login = session.get("after_login")
             session.clear()
             session.permanent = True
             session["user_id"] = user["id"]
             csrf_token()
-            return redirect(url_for("home"))
+            return redirect(after_login or url_for("home"))
         flash("Неверная почта или пароль.")
     return render_template("login.html")
 
