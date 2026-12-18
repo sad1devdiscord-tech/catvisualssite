@@ -736,7 +736,7 @@ def plan_details(plan_slug):
     plan = PLAN_CATALOG.get(plan_slug)
     if plan is None:
         abort(404)
-    return render_template("plan_details.html", plan=plan, user=current_user())
+    return render_template("plan_details.html", plan=plan, user=current_user(), purchase_id=secrets.token_hex(16))
 
 
 @app.post("/plans/<plan_slug>/pay")
@@ -748,13 +748,54 @@ def pay_for_plan(plan_slug):
     if plan is None:
         abort(404)
     check_csrf()
-    try:
-        payment_url = create_pally_order(user, "plan", plan["price"] * 100, plan_slug)
-    except (OSError, ValueError, RuntimeError, HTTPError, URLError):
-        app.logger.exception("Could not create Pally plan bill")
-        flash("Платёж временно недоступен. Попробуй позже.")
-        return redirect(url_for("plan_details", plan_slug=plan_slug))
-    return redirect(payment_url, code=303)
+    purchase_id = request.form.get("purchase_id", "")
+    if len(purchase_id) != 32 or any(char not in "0123456789abcdef" for char in purchase_id):
+        abort(400)
+    order_id = "balance-{}-{}".format(user["id"], purchase_id)
+    price = plan["price"] * 100
+
+    with get_database() as database:
+        database.execute("BEGIN IMMEDIATE")
+        if database.execute("SELECT 1 FROM payment_orders WHERE id = ?", (order_id,)).fetchone():
+            flash("Эта покупка уже подтверждена.")
+            return redirect(url_for("home"), code=303)
+        account = database.execute(
+            "SELECT lifetime_access, subscription_ends_at FROM users WHERE id = ?", (user["id"],)
+        ).fetchone()
+        active_orders = database.execute("""
+            SELECT MAX(plan_slug = 'lifetime'), MAX(access_until)
+            FROM payment_orders WHERE user_id = ? AND kind = 'plan' AND status = 'paid'
+        """, (user["id"],)).fetchone()
+        if not account or account["lifetime_access"] or active_orders[0]:
+            flash("Покупка недоступна. Проверь доступ в личном кабинете.")
+            return redirect(url_for("home"), code=303)
+        debit = database.execute("""
+            UPDATE users SET balance_kopeks = balance_kopeks - ?
+            WHERE id = ? AND balance_kopeks >= ?
+        """, (price, user["id"], price))
+        if not debit.rowcount:
+            flash("Недостаточно средств. Пополни баланс и вернись к покупке.")
+            return redirect(url_for("plan_details", plan_slug=plan_slug), code=303)
+
+        access_until = None
+        if plan_slug != "lifetime":
+            start = datetime.utcnow()
+            for value in (account["subscription_ends_at"], active_orders[1]):
+                if value:
+                    try:
+                        start = max(start, datetime.fromisoformat(value[:19]))
+                    except ValueError:
+                        continue
+            months = 1 if plan_slug == "month" else 3
+            access_until = add_calendar_months(start, months).strftime("%Y-%m-%d %H:%M:%S")
+        database.execute("""
+            INSERT INTO payment_orders
+                (id, user_id, kind, plan_slug, amount_kopeks, status, paid_at, access_until)
+            VALUES (?, ?, 'plan', ?, ?, 'paid', CURRENT_TIMESTAMP, ?)
+        """, (order_id, user["id"], plan_slug, price, access_until))
+
+    flash("Тариф «{}» активирован. С баланса списано {} ₽.".format(plan["name"], plan["price"]))
+    return redirect(url_for("home"), code=303)
 
 
 @app.post("/topup/select")

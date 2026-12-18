@@ -31,10 +31,16 @@
         <li>{{ plan.support }}</li>
       </ul>
       {% if user %}
+        <p>Баланс: {{ '%.2f' | format(user['balance_kopeks'] / 100) | replace('.', ',') }} ₽</p>
+        {% if user['balance_kopeks'] < plan.price * 100 %}
+          <a class="primary-button" href="{{ url_for('topup') }}">Пополнить баланс</a>
+        {% else %}
         <form method="post" action="{{ url_for('pay_for_plan', plan_slug=request.view_args['plan_slug']) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="primary-button" type="submit">Перейти к оплате</button>
+          <input type="hidden" name="purchase_id" value="{{ purchase_id }}">
+          <button class="primary-button" type="submit">Оплатить с баланса · {{ plan.price }} ₽</button>
         </form>
+        {% endif %}
       {% else %}
         <p class="muted">Для покупки сначала войди в аккаунт.</p>
         <a class="primary-button" href="{{ url_for('login') }}">Войти в аккаунт</a>
