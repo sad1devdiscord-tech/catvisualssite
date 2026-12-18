@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}Личный кабинет{% endblock %} — Cat Visuals</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">✦ <span>Cat Visuals</span></a>
+    <nav class="topnav" aria-label="Основное меню">
+      <a href="/">Главная</a>
+      <a href="/#community">Сообщество</a>
+      <a class="{% if request.endpoint == 'home' %}selected{% endif %}" href="{{ url_for('home') }}">Мой аккаунт</a>
+      <a href="/#plans">Магазин</a>
+    </nav>
+    <div class="top-actions">
+      <details class="notifications">
+        <summary aria-label="Уведомления" title="Уведомления">♧</summary>
+        <div class="notification-popover"><strong>Уведомления</strong><p>Пока нет уведомлений.</p></div>
+      </details>
+      <a class="top-profile" href="{{ url_for('home') }}"><span class="mini-avatar">✦</span>{{ user['username'] }}</a>
+    </div>
+  </header>
+
+  <main class="account-container">
+    {% with messages = get_flashed_messages() %}
+      {% if messages %}<div class="messages" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

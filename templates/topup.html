@@ -1,0 +1,52 @@
+{% extends 'account_base.html' %}
+{% block title %}Пополнение баланса{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('home') }}">← Вернуться в кабинет</a>
+  <div class="page-heading"><span class="eyebrow">Баланс</span><h1>Пополнение баланса</h1><p>Сейчас на счёте {{ user['balance_kopeks'] // 100 }},{{ '%02d' % (user['balance_kopeks'] % 100) }} ₽</p></div>
+  <div class="topup-grid">
+    <section class="form-panel">
+      <h2>Выбери сумму</h2>
+      <p class="muted">Пополнение через платёжный сервис появится позже. Выбор суммы сейчас не списывает деньги.</p>
+      <form method="post" action="{{ url_for('select_topup') }}" id="topup-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="amount-grid" role="group" aria-label="Сумма пополнения">
+          {% for amount in (100, 200, 400, 600, 1000) %}
+          <label class="amount-option"><input type="radio" name="amount" value="{{ amount }}" {% if amount == 100 %}checked{% endif %}><span>{{ amount }} ₽</span></label>
+          {% endfor %}
+        </div>
+        <label class="field-label" for="custom-amount">Или своя сумма, ₽</label>
+        <input class="text-input" id="custom-amount" type="number" min="1" max="100000" step="1" inputmode="numeric" placeholder="Введи сумму">
+        <button class="primary-button" type="submit">Продолжить</button>
+      </form>
+    </section>
+    <section class="form-panel promo-panel">
+      <span class="eyebrow">Бонус</span>
+      <h2>Есть промокод?</h2>
+      <p class="muted">Промокод начисляет бонус сразу, без оплаты. Один код можно использовать один раз на аккаунт.</p>
+      <form method="post" action="{{ url_for('redeem_promo') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="field-label" for="promo-code">Промокод</label>
+        <input class="text-input" id="promo-code" name="code" maxlength="40" autocomplete="off" placeholder="Введи промокод" required>
+        <button class="secondary-button" type="submit">Активировать</button>
+      </form>
+    </section>
+  </div>
+  <script>
+    const customAmount = document.getElementById('custom-amount');
+    const amountRadios = document.querySelectorAll('input[name="amount"]');
+    customAmount.addEventListener('input', () => {
+      let customRadio = document.getElementById('custom-amount-radio');
+      if (!customRadio) {
+        customRadio = document.createElement('input');
+        customRadio.type = 'radio';
+        customRadio.name = 'amount';
+        customRadio.id = 'custom-amount-radio';
+        customRadio.hidden = true;
+        document.getElementById('topup-form').appendChild(customRadio);
+      }
+      customRadio.value = customAmount.value;
+      customRadio.checked = customAmount.value !== '';
+    });
+    amountRadios.forEach(radio => radio.addEventListener('change', () => { customAmount.value = ''; }));
+  </script>
+{% endblock %}
