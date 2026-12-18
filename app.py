@@ -1,3 +1,5 @@
+from io import BytesIO
+
 import hmac
 import hashlib
 import json
@@ -106,6 +108,13 @@ def create_tables():
                 status TEXT NOT NULL DEFAULT 'pending',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 paid_at TEXT,
+                FOREIGN KEY(user_id) REFERENCES users(id)
+            )
+        """)
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS profile_avatars (
+                user_id INTEGER PRIMARY KEY,
+                image BLOB NOT NULL,
                 FOREIGN KEY(user_id) REFERENCES users(id)
             )
         """)
@@ -686,25 +695,69 @@ def edit_profile():
     if redirect_response:
         return redirect_response
     if request.method == "POST":
+        if request.content_length is None or request.content_length > 3 * 1024 * 1024 + 16384:
+            flash("Файл слишком большой. Максимум 3 МБ.")
+            return redirect(url_for("edit_profile"), code=303)
         check_csrf()
-        username = request.form.get("username", "").strip()
         description = request.form.get("description", "").strip()
-        if not 3 <= len(username) <= 24 or not username.replace("_", "").isalnum():
-            flash("Ник: от 3 до 24 букв, цифр или знаков подчёркивания.")
-        elif len(description) > 180:
+        upload = request.files.get("avatar")
+        image = None
+        if len(description) > 180:
             flash("Описание не должно быть длиннее 180 символов.")
-        else:
+            return redirect(url_for("edit_profile"), code=303)
+        if upload and upload.filename:
             try:
-                with get_database() as database:
-                    database.execute(
-                        "UPDATE users SET username = ?, description = ? WHERE id = ?",
-                        (username, description, user["id"]),
-                    )
-                flash("Профиль сохранён.")
-                return redirect(url_for("home"))
-            except sqlite3.IntegrityError:
-                flash("Этот ник уже занят.")
+                from PIL import Image, ImageOps
+            except ImportError:
+                app.logger.error("Pillow is required for profile avatars")
+                flash("Загрузка аватарок временно недоступна.")
+                return redirect(url_for("edit_profile"), code=303)
+            try:
+                formats = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
+                expected = formats.get(Path(upload.filename).suffix.lower())
+                data = upload.stream.read(3 * 1024 * 1024 + 1)
+                if expected is None or len(data) > 3 * 1024 * 1024:
+                    raise ValueError
+                with Image.open(BytesIO(data), formats=[expected]) as source:
+                    if source.width > 4096 or source.height > 4096:
+                        raise ValueError
+                    avatar = ImageOps.exif_transpose(source).convert("RGBA")
+                    avatar.thumbnail((256, 256))
+                    output = BytesIO()
+                    avatar.save(output, format="PNG")
+                    image = output.getvalue()
+            except (OSError, ValueError, Image.DecompressionBombError):
+                flash("Выбери PNG, JPG или JPEG до 3 МБ и 4096 × 4096 пикселей.")
+                return redirect(url_for("edit_profile"), code=303)
+        with get_database() as database:
+            database.execute("UPDATE users SET description = ? WHERE id = ?", (description, user["id"]))
+            if image is not None:
+                database.execute(
+                    "INSERT OR REPLACE INTO profile_avatars (user_id, image) VALUES (?, ?)",
+                    (user["id"], image),
+                )
+        flash("Профиль сохранён.")
+        return redirect(url_for("home"), code=303)
     return render_template("edit_profile.html", user=user)
+
+
+@app.get("/profile/avatar")
+def profile_avatar():
+    with get_database() as database:
+        row = database.execute(
+            "SELECT image FROM profile_avatars WHERE user_id = ?", (session.get("user_id"),)
+        ).fetchone()
+    if row is None:
+        return redirect("/assets/images/cat.svg", code=302)
+    return app.response_class(row["image"], mimetype="image/png")
+
+
+@app.after_request
+def avatar_response_headers(response):
+    if request.endpoint == "profile_avatar":
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @app.route("/topup", methods=["GET", "POST"])

@@ -4,10 +4,11 @@
   <a class="back-link" href="{{ url_for('home') }}">← Вернуться в кабинет</a>
   <div class="page-heading"><span class="eyebrow">Настройки</span><h1>Редактировать профиль</h1></div>
   <section class="form-panel edit-panel">
-    <form method="post">
+    <form method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label class="field-label" for="username">Ник</label>
-      <input class="text-input" id="username" name="username" minlength="3" maxlength="24" value="{{ user['username'] }}" required>
+      <label class="field-label" for="avatar">Загрузить с устройства</label>
+      <input class="text-input" id="avatar" name="avatar" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg">
+      <p class="muted">PNG, JPG или JPEG, до 3 МБ.</p>
       <label class="field-label" for="description">Описание профиля</label>
       <textarea class="text-input" id="description" name="description" maxlength="180" rows="4" placeholder="Расскажи о себе">{{ user['description'] }}</textarea>
       <button class="primary-button" type="submit">Сохранить изменения</button>

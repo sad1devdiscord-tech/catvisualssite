@@ -21,7 +21,7 @@
         <summary aria-label="Уведомления" title="Уведомления">♧</summary>
         <div class="notification-popover"><strong>Уведомления</strong><p>Пока нет уведомлений.</p></div>
       </details>
-      <a class="top-profile" href="{{ url_for('home') }}"><span class="mini-avatar">✦</span>{{ user['username'] }}</a>
+      <a class="top-profile" href="{{ url_for('home') }}"><span class="mini-avatar"><img src="{{ url_for('profile_avatar') }}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block"></span>{{ user['username'] }}</a>
     </div>
   </header>
 
