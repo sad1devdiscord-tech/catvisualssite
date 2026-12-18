@@ -103,3 +103,33 @@ body::after {
   :is(.hero .button, #features .card, #plans .plan-card, #plans .plan-button,
       .primary-button, .secondary-button, .amount-option span):hover { transform: none; }
 }
+
+
+/* Checkout and account */
+.plan-details-card {
+  padding: clamp(24px, 5vw, 44px);
+  border-radius: 28px;
+  background: radial-gradient(ellipse at 98% 0%, #b477ff58, transparent 58%),
+    linear-gradient(145deg, #332147, #191122 74%);
+  box-shadow: inset 0 1px 0 #ecd6ff65, 0 24px 64px #0805108c, 0 0 36px #a460f32b;
+}
+.plan-details-price strong, .balance {
+  color: #fcf2ff;
+  text-shadow: 0 0 28px #bf85ff85;
+}
+.plan-details-price strong { font-size: clamp(38px, 7vw, 62px); }
+.plan-details-list { border-block: 1px solid #d6b3ff33; padding: 18px 0 18px 22px; }
+.plan-details-card form .primary-button { width: 100%; }
+.profile-panel .avatar {
+  background: radial-gradient(circle at 30% 20%, #5b3b87, #1a112b 69%);
+  box-shadow: inset 0 1px 0 #d9b7ff55, 0 10px 24px #170c30, 0 0 26px #a16aff3d;
+}
+.balance-panel .primary-button { width: 100%; }
+.client-download { box-shadow: inset 0 1px 0 #d6b3ff22; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .profile-panel .avatar { transition: transform .35s ease, box-shadow .35s ease; }
+  .profile-panel:hover .avatar {
+    transform: perspective(350px) rotateY(-12deg) translateY(-4px);
+    box-shadow: inset 0 1px 0 #d9b7ff70, 0 12px 28px #1c0c36, 0 0 34px #a16aff65;
+  }
+}
