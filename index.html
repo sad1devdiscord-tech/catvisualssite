@@ -88,6 +88,84 @@
       grid-template-columns: 1fr;
     }
   }
+
+  @keyframes cv-rise {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes cv-breathe {
+    50% { box-shadow: 0 0 42px rgba(139, 108, 245, .24); }
+  }
+
+  .hero > .badge,
+  .hero > h1,
+  .hero > .hero-description,
+  .hero > .version,
+  .hero > .buttons,
+  .hero-visual,
+  #features > .badge,
+  #features > h2,
+  #plans > .badge,
+  #plans > h2 {
+    animation: cv-rise .65s both;
+  }
+
+  .hero > h1 { animation-delay: .08s; }
+  .hero > .hero-description { animation-delay: .16s; }
+  .hero > .version { animation-delay: .22s; }
+  .hero > .buttons { animation-delay: .28s; }
+  .hero-visual { animation-delay: .36s; }
+
+  #features .card,
+  #plans .plan-card {
+    transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
+  }
+
+  #features .card:hover,
+  #plans .plan-card:hover {
+    transform: translateY(-6px);
+    border-color: rgba(165, 139, 255, .6);
+    box-shadow: 0 20px 48px rgba(45, 28, 94, .35);
+  }
+
+  #plans .plan-card-featured {
+    animation: cv-breathe 5s ease-in-out infinite;
+  }
+
+  #plans .plan-button,
+  .hero .button {
+    transition: transform .2s ease, box-shadow .2s ease, background .2s ease;
+  }
+
+  #plans .plan-button:hover,
+  .hero .button:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 9px 24px rgba(117, 76, 240, .28);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero > .badge,
+    .hero > h1,
+    .hero > .hero-description,
+    .hero > .version,
+    .hero > .buttons,
+    .hero-visual,
+    #features > .badge,
+    #features > h2,
+    #plans > .badge,
+    #plans > h2,
+    #plans .plan-card-featured {
+      animation: none;
+    }
+
+    #features .card,
+    #plans .plan-card,
+    #plans .plan-button,
+    .hero .button {
+      transition: none;
+    }
+  }
 </style>
 </head>
 <body>

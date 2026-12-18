@@ -46,6 +46,10 @@ def create_tables():
             database.execute("ALTER TABLE users ADD COLUMN balance_kopeks INTEGER NOT NULL DEFAULT 0")
         if "last_seen" not in columns:
             database.execute("ALTER TABLE users ADD COLUMN last_seen TEXT")
+        if "subscription_ends_at" not in columns:
+            database.execute("ALTER TABLE users ADD COLUMN subscription_ends_at TEXT")
+        if "lifetime_access" not in columns:
+            database.execute("ALTER TABLE users ADD COLUMN lifetime_access INTEGER NOT NULL DEFAULT 0")
         database.execute("""
             CREATE TABLE IF NOT EXISTS promo_redemptions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,7 +69,9 @@ def current_user():
         return None
     with get_database() as database:
         user = database.execute("""
-            SELECT id, username, email, description, balance_kopeks, created_at
+            SELECT id, username, email, description, balance_kopeks, created_at,
+                   CASE WHEN lifetime_access = 1 OR subscription_ends_at > CURRENT_TIMESTAMP
+                     THEN 1 ELSE 0 END AS has_client_access
             FROM users WHERE id = ?
         """, (user_id,)).fetchone()
         if user:
@@ -204,6 +210,18 @@ def topup():
     if redirect_response:
         return redirect_response
     return render_template("topup.html", user=user)
+
+
+@app.get("/download")
+def download_client():
+    user, redirect_response = require_user()
+    if redirect_response:
+        return redirect_response
+    if not user["has_client_access"]:
+        flash("Скачивание доступно после оплаты подписки.")
+        return redirect(url_for("home"))
+    flash("Лаунчер пока готовится. Ссылка для скачивания появится здесь позже.")
+    return redirect(url_for("home"))
 
 
 @app.post("/topup/select")
