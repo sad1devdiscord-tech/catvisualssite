@@ -7,3 +7,6 @@ __pycache__/
 *.pyc
 
 smtp_settings.json
+
+community_catalog.json
+community_files/

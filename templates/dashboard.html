@@ -35,7 +35,7 @@
         <p>Используй баланс для покупок в магазине.</p>
         <a class="primary-button" href="{{ url_for('topup') }}">＋ Пополнить баланс</a>
       </section>
-      <section class="small-panel"><h3>Уведомления</h3><p>Новых уведомлений пока нет.</p></section>
+      <section class="small-panel"><h3>Уведомления</h3><p>{% if unread_count %}Новых: {{ unread_count }}{% else %}Новых уведомлений пока нет.{% endif %}</p><a class="secondary-button" href="{{ url_for('notifications') }}">Открыть</a></section>
       <section class="small-panel friends-panel">
         <div><h3>Друзья</h3><p>Список друзей и заявки.</p></div>
         <a class="secondary-button" href="{{ url_for('friends') }}">Открыть друзей</a>

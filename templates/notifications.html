@@ -1,0 +1,21 @@
+{% extends 'account_base.html' %}
+{% block title %}Уведомления{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Уведомления</h1></div>
+<section class="small-panel">
+  {% if unread_count %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="secondary-button">Отметить все прочитанными</button>
+  </form>
+  {% endif %}
+  {% for item in items %}
+  <div class="client-download">
+    <a href="{{ url_for(item.destination) }}">{{ item.message }}</a>
+    {% if not item.read_at %}<span class="eyebrow">Новое</span>{% endif %}
+  </div>
+  {% else %}
+  <p>Уведомлений пока нет.</p>
+  {% endfor %}
+</section>
+{% endblock %}

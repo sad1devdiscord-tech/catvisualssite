@@ -14,15 +14,16 @@
     <nav class="topnav" aria-label="Основное меню">
       <a href="/">Главная</a>
       <a href="{{ url_for('friends') }}">Друзья</a>
-      <a href="/#community">Сообщество</a>
+      <a href="{{ url_for('community') }}">Сообщество</a>
       <a class="{% if request.endpoint == 'home' %}selected{% endif %}" href="{{ url_for('home') }}">Мой аккаунт</a>
       <a href="/#plans">Магазин</a>
     </nav>
     <div class="top-actions">
-      <details class="notifications">
-        <summary aria-label="Уведомления" title="Уведомления">♧</summary>
-        <div class="notification-popover"><strong>Уведомления</strong><p>Пока нет уведомлений.</p></div>
-      </details>
+      <a class="secondary-button" href="{{ url_for('notifications') }}" aria-label="Уведомления{% if unread_count %}, новых: {{ unread_count }}{% endif %}">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>
+        </svg>{% if unread_count %}<span class="eyebrow">{{ unread_count }}</span>{% endif %}
+      </a>
       <a class="top-profile" href="{{ url_for('home') }}"><span class="mini-avatar"><img src="{{ url_for('profile_avatar') }}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block"></span>{{ user['username'] }}</a>
     </div>
   </header>

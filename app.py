@@ -19,7 +19,7 @@ from urllib.parse import urlparse, urlencode
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 
-from flask import Flask, abort, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
@@ -67,6 +67,22 @@ def create_tables():
                 PRIMARY KEY (low_id, high_id),
                 CHECK (low_id < high_id AND sender_id IN (low_id, high_id))
             )
+        """)
+        database.executescript("""
+            CREATE TABLE IF NOT EXISTS notifications (
+                id INTEGER PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                message TEXT NOT NULL,
+                destination TEXT NOT NULL,
+                read_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS notifications_by_user ON notifications(user_id, read_at, id);
+            CREATE TABLE IF NOT EXISTS community_purchases (
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                product_id TEXT NOT NULL,
+                price_kopeks INTEGER NOT NULL,
+                PRIMARY KEY (user_id, product_id)
+            );
         """)
         if "description" not in columns:
             database.execute("ALTER TABLE users ADD COLUMN description TEXT NOT NULL DEFAULT ''")
@@ -699,6 +715,8 @@ def update_friends():
                     INSERT INTO friendships (low_id, high_id, sender_id)
                     VALUES (?, ?, ?) ON CONFLICT (low_id, high_id) DO NOTHING
                 """, (low, high, uid)).rowcount
+                if changed:
+                    notify(database, target["id"], f'{user["username"]} отправил заявку в друзья.', "friends")
                 flash("Заявка отправлена." if changed else "Заявка или дружба уже существует.")
         else:
             target_id = request.form.get("target_id", type=int)
@@ -706,10 +724,12 @@ def update_friends():
                 abort(400)
             low, high = sorted((uid, target_id))
             if action == "accept":
-                database.execute("""
+                accepted = database.execute("""
                     UPDATE friendships SET accepted = 1
                     WHERE low_id = ? AND high_id = ? AND sender_id != ? AND accepted = 0
-                """, (low, high, uid))
+                """, (low, high, uid)).rowcount
+                if accepted:
+                    notify(database, target_id, f'{user["username"]} принял заявку в друзья.', "friends")
             elif action == "remove":
                 database.execute("DELETE FROM friendships WHERE low_id = ? AND high_id = ?", (low, high))
             else:
@@ -985,6 +1005,8 @@ def pay_for_plan(plan_slug):
             VALUES (?, ?, 'plan', ?, ?, 'paid', CURRENT_TIMESTAMP, ?)
         """, (order_id, user["id"], plan_slug, price, access_until))
 
+        notify(database, user["id"], f'Тариф «{plan["name"]}» активирован.', "home")
+
     flash("Тариф «{}» активирован. С баланса списано {} ₽.".format(plan["name"], plan["price"]))
     return redirect(url_for("home"), code=303)
 
@@ -1040,6 +1062,125 @@ def redeem_promo():
     finally:
         database.close()
     return redirect(url_for("topup"))
+
+
+def notify(database, user_id, message, destination):
+    database.execute(
+        "INSERT INTO notifications (user_id, message, destination) VALUES (?, ?, ?)",
+        (user_id, message, destination),
+    )
+
+
+@app.context_processor
+def notification_count():
+    user_id = session.get("user_id")
+    if not user_id:
+        return {"unread_count": 0}
+    with get_database() as database:
+        count = database.execute(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL",
+            (user_id,),
+        ).fetchone()[0]
+    return {"unread_count": count}
+
+
+@app.route("/notifications", methods=["GET", "POST"])
+def notifications():
+    user, response = require_user()
+    if response:
+        return response
+    with get_database() as database:
+        if request.method == "POST":
+            check_csrf()
+            database.execute(
+                "UPDATE notifications SET read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND read_at IS NULL",
+                (user["id"],),
+            )
+            return redirect(url_for("notifications"), code=303)
+        items = database.execute(
+            "SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 100", (user["id"],)
+        ).fetchall()
+    return render_template("notifications.html", user=user, items=items)
+
+
+COMMUNITY_FILES = BASE_DIR / "community_files"
+
+
+def community_catalog():
+    raw = private_setting("community_catalog.json")
+    if not raw:
+        return {}
+    products = {}
+    for product in json.loads(raw):
+        slug, filename, price = product["id"], product["file"], product["price_kopeks"]
+        if (not re.fullmatch(r"[a-z0-9-]+", slug) or slug in products
+                or product["kind"] not in ("config", "resourcepack")
+                or type(price) is not int or not 0 < price <= 10_000_000
+                or not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.zip", filename)):
+            raise ValueError("Invalid community product")
+        products[slug] = product
+    return products
+
+
+@app.get("/community")
+def community():
+    user, response = require_user()
+    if response:
+        session["after_login"] = url_for("community")
+        return response
+    with get_database() as database:
+        owned = {row[0] for row in database.execute(
+            "SELECT product_id FROM community_purchases WHERE user_id = ?", (user["id"],)
+        )}
+    return render_template("community.html", user=user, products=community_catalog(), owned=owned)
+
+
+@app.post("/community/<slug>/buy")
+def buy_community_product(slug):
+    user, response = require_user()
+    if response:
+        return response
+    check_csrf()
+    product = community_catalog().get(slug)
+    if not product or not (COMMUNITY_FILES / product["file"]).is_file():
+        abort(404)
+    price = product["price_kopeks"]
+    with get_database() as database:
+        database.execute("BEGIN IMMEDIATE")
+        if database.execute(
+            "SELECT 1 FROM community_purchases WHERE user_id = ? AND product_id = ?", (user["id"], slug)
+        ).fetchone():
+            flash("Этот товар уже куплен.")
+        elif not database.execute("""
+            UPDATE users SET balance_kopeks = balance_kopeks - ?
+            WHERE id = ? AND balance_kopeks >= ?
+        """, (price, user["id"], price)).rowcount:
+            flash("Недостаточно средств. Пополни баланс и попробуй снова.")
+        else:
+            database.execute(
+                "INSERT INTO community_purchases (user_id, product_id, price_kopeks) VALUES (?, ?, ?)",
+                (user["id"], slug, price),
+            )
+            notify(database, user["id"], f'Покупка «{product["name"]}» доступна для скачивания.', "community")
+            flash("Покупка оформлена.")
+    return redirect(url_for("community"), code=303)
+
+
+@app.get("/community/<slug>/download")
+def download_community_product(slug):
+    user, response = require_user()
+    if response:
+        return response
+    product = community_catalog().get(slug)
+    with get_database() as database:
+        owned = database.execute(
+            "SELECT 1 FROM community_purchases WHERE user_id = ? AND product_id = ?", (user["id"], slug)
+        ).fetchone()
+    if not product or not owned:
+        abort(404)
+    response = send_from_directory(COMMUNITY_FILES, product["file"], as_attachment=True)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 create_tables()

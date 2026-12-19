@@ -1,0 +1,26 @@
+{% extends 'account_base.html' %}
+{% block title %}Сообщество{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Сообщество</h1><a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a></div>
+{% for kind, title in [('config', 'Конфиги'), ('resourcepack', 'Ресурспаки')] %}
+<section class="small-panel">
+  <h2>{{ title }}</h2>
+  {% set entries = products.items() | selectattr('1.kind', 'equalto', kind) | list %}
+  {% for slug, item in entries %}
+  <article class="client-download">
+    <div><h3>{{ item.name }}</h3><p>{{ item.description }}</p></div>
+    {% if slug in owned %}
+      <a class="primary-button" href="{{ url_for('download_community_product', slug=slug) }}">Скачать</a>
+    {% else %}
+      <form method="post" action="{{ url_for('buy_community_product', slug=slug) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="primary-button">Купить · {{ item.price_kopeks // 100 }},{{ '%02d' % (item.price_kopeks % 100) }} ₽</button>
+      </form>
+    {% endif %}
+  </article>
+  {% else %}
+  <p>Товары пока не добавлены.</p>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endblock %}
