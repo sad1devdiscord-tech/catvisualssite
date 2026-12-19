@@ -69,6 +69,14 @@ def create_tables():
             )
         """)
         database.executescript("""
+            CREATE TABLE IF NOT EXISTS mod_login_attempts (
+                id INTEGER PRIMARY KEY,
+                ip TEXT NOT NULL,
+                email TEXT NOT NULL,
+                attempted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS mod_login_ip ON mod_login_attempts(ip);
+            CREATE INDEX IF NOT EXISTS mod_login_email ON mod_login_attempts(email);
             CREATE TABLE IF NOT EXISTS notifications (
                 id INTEGER PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id),
@@ -612,6 +620,49 @@ def launcher_device_poll():
     finally:
         database.close()
     response = jsonify({"status": "approved", "token": token, "token_type": "Bearer", "expires_at": expires_at})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/mod/login")
+def mod_login():
+    if request.content_length is None or request.content_length > 8192:
+        abort(413)
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        abort(400)
+    email, password = payload.get("email"), payload.get("password")
+    if not isinstance(email, str) or not isinstance(password, str):
+        abort(400)
+    email = email.strip().lower()
+    if not 3 <= len(email) <= 254 or not 1 <= len(password) <= 512:
+        abort(400)
+    ip = request.remote_addr or "unknown"
+    with get_database() as database:
+        database.execute("BEGIN IMMEDIATE")
+        database.execute("DELETE FROM mod_login_attempts WHERE attempted_at <= datetime('now', '-15 minutes')")
+        attempts = database.execute("""
+            SELECT SUM(ip = ?), SUM(email = ?) FROM mod_login_attempts WHERE ip = ? OR email = ?
+        """, (ip, email, ip, email)).fetchone()
+        if (attempts[0] or 0) >= 30 or (attempts[1] or 0) >= 8:
+            return jsonify(error="Слишком много попыток. Попробуйте позже."), 429
+        attempt = database.execute("INSERT INTO mod_login_attempts (ip, email) VALUES (?, ?)", (ip, email)).lastrowid
+        user = database.execute(
+            "SELECT id, password_hash, email_confirmed FROM users WHERE email = ?", (email,)
+        ).fetchone()
+    if user is None or not check_password_hash(user["password_hash"], password):
+        return jsonify(error="Неверная почта или пароль."), 401
+    if user["email_confirmed"] == 0:
+        return jsonify(error="Подтвердите почту на сайте CatVisuals."), 403
+    token = secrets.token_urlsafe(32)
+    with get_database() as database:
+        database.execute("DELETE FROM mod_login_attempts WHERE id = ?", (attempt,))
+        database.execute("DELETE FROM launcher_tokens WHERE expires_at <= CURRENT_TIMESTAMP")
+        database.execute("""
+            INSERT INTO launcher_tokens (user_id, token_hash, expires_at)
+            VALUES (?, ?, datetime('now', '+12 hours'))
+        """, (user["id"], hashlib.sha256(token.encode()).hexdigest()))
+    response = jsonify(token=token)
     response.headers["Cache-Control"] = "no-store"
     return response
 
