@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Подтверждение почты — Cat Visuals</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
+</head>
+<body>
+  <main class="account-container">
+    <div class="page-heading"><h1>Подтверждение почты</h1></div>
+    <form class="form-panel" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="primary-button" type="submit">Подтвердить почту</button>
+    </form>
+  </main>
+</body>
+</html>

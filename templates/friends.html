@@ -1,11 +1,37 @@
 {% extends 'account_base.html' %}
 {% block title %}Друзья{% endblock %}
 {% block content %}
-  <div class="page-heading"><span class="eyebrow">Сообщество</span><h1>Друзья</h1></div>
-  <section class="small-panel friends-empty">
-    <div class="friends-orb" aria-hidden="true">✦</div>
-    <h2>Твоё место в сообществе</h2>
-    <p>Список друзей пока пуст. Возможность находить игроков и добавлять их появится здесь позже.</p>
-    <a class="secondary-button" href="{{ url_for('home') }}">Вернуться в профиль</a>
+  <div class="page-heading"><h1>Друзья</h1></div>
+  <section class="form-panel" aria-label="Добавить друга">
+    <form method="post" action="{{ url_for('update_friends') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="send">
+      <label class="field-label" for="friend-name">Точный ник игрока</label>
+      <input class="text-input" id="friend-name" name="username" required maxlength="24">
+      <button class="primary-button" type="submit">Отправить заявку</button>
+    </form>
   </section>
+  {% for heading, group in [('Друзья', 'accepted'), ('Входящие заявки', 'incoming'), ('Исходящие заявки', 'outgoing')] %}
+    <section class="small-panel" style="margin-top: 20px">
+      <h2>{{ heading }}</h2>
+      {% set shown = namespace(count=0) %}
+      {% for item in connections %}
+        {% if group == ('accepted' if item.accepted else ('outgoing' if item.sender_id == user.id else 'incoming')) %}
+          {% set shown.count = shown.count + 1 %}
+          <form class="client-download" method="post" action="{{ url_for('update_friends') }}">
+            <strong>{{ item.username }}</strong>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="target_id" value="{{ item.id }}">
+            <div>
+              {% if group == 'incoming' %}
+                <button class="primary-button" name="action" value="accept">Принять</button>
+              {% endif %}
+              <button class="secondary-button" name="action" value="remove">{{ 'Удалить' if item.accepted else ('Отменить' if group == 'outgoing' else 'Отклонить') }}</button>
+            </div>
+          </form>
+        {% endif %}
+      {% endfor %}
+      {% if not shown.count %}<p>Пока пусто.</p>{% endif %}
+    </section>
+  {% endfor %}
 {% endblock %}

@@ -5,6 +5,11 @@ import hashlib
 import json
 import os
 import secrets
+import re
+import smtplib
+import ssl
+from email.message import EmailMessage
+from itsdangerous import URLSafeTimedSerializer, BadData
 import sqlite3
 import calendar
 from datetime import datetime, timedelta
@@ -49,6 +54,20 @@ def create_tables():
             )
         """)
         columns = {row["name"] for row in database.execute("PRAGMA table_info(users)")}
+        if "email_confirmed" not in columns:
+            database.execute("ALTER TABLE users ADD COLUMN email_confirmed INTEGER")
+        if "verification_sent_at" not in columns:
+            database.execute("ALTER TABLE users ADD COLUMN verification_sent_at TEXT")
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS friendships (
+                low_id INTEGER NOT NULL REFERENCES users(id),
+                high_id INTEGER NOT NULL REFERENCES users(id),
+                sender_id INTEGER NOT NULL REFERENCES users(id),
+                accepted INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (low_id, high_id),
+                CHECK (low_id < high_id AND sender_id IN (low_id, high_id))
+            )
+        """)
         if "description" not in columns:
             database.execute("ALTER TABLE users ADD COLUMN description TEXT NOT NULL DEFAULT ''")
         if "balance_kopeks" not in columns:
@@ -646,7 +665,106 @@ def friends():
     user, redirect_response = require_user()
     if redirect_response:
         return redirect_response
-    return render_template("friends.html", user=user)
+    with get_database() as database:
+        connections = database.execute("""
+            SELECT u.id, u.username, f.sender_id, f.accepted
+            FROM friendships f JOIN users u
+                ON u.id = CASE WHEN f.low_id = ? THEN f.high_id ELSE f.low_id END
+            WHERE ? IN (f.low_id, f.high_id)
+            ORDER BY u.username
+        """, (user["id"], user["id"])).fetchall()
+    return render_template("friends.html", user=user, connections=connections)
+
+
+@app.post("/friends")
+def update_friends():
+    user, redirect_response = require_user()
+    if redirect_response:
+        return redirect_response
+    check_csrf()
+    uid = user["id"]
+    action = request.form.get("action")
+    with get_database() as database:
+        database.execute("BEGIN IMMEDIATE")
+        if action == "send":
+            username = request.form.get("username", "").strip()
+            target = database.execute("""
+                SELECT id FROM users WHERE username = ? AND email_confirmed IS NOT 0
+            """, (username,)).fetchone()
+            if target is None or target["id"] == uid:
+                flash("Укажи точный ник другого игрока.")
+            else:
+                low, high = sorted((uid, target["id"]))
+                changed = database.execute("""
+                    INSERT INTO friendships (low_id, high_id, sender_id)
+                    VALUES (?, ?, ?) ON CONFLICT (low_id, high_id) DO NOTHING
+                """, (low, high, uid)).rowcount
+                flash("Заявка отправлена." if changed else "Заявка или дружба уже существует.")
+        else:
+            target_id = request.form.get("target_id", type=int)
+            if target_id is None or not 0 < target_id < 2**63 or uid == target_id:
+                abort(400)
+            low, high = sorted((uid, target_id))
+            if action == "accept":
+                database.execute("""
+                    UPDATE friendships SET accepted = 1
+                    WHERE low_id = ? AND high_id = ? AND sender_id != ? AND accepted = 0
+                """, (low, high, uid))
+            elif action == "remove":
+                database.execute("DELETE FROM friendships WHERE low_id = ? AND high_id = ?", (low, high))
+            else:
+                abort(400)
+    return redirect(url_for("friends"), code=303)
+
+
+def email_serializer():
+    return URLSafeTimedSerializer(app.secret_key, salt="catvisuals-email-confirmation")
+
+
+def send_confirmation(user_id, address):
+    with get_database() as database:
+        reserved = database.execute("""
+            UPDATE users SET verification_sent_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND email_confirmed = 0 AND
+                (verification_sent_at IS NULL OR verification_sent_at < datetime('now', '-2 minutes'))
+        """, (user_id,)).rowcount
+    if not reserved:
+        return
+    try:
+        config = json.loads(private_setting("smtp_settings.json"))
+        token = email_serializer().dumps([user_id, address])
+        link = "https://catvisuals.ru" + url_for("confirm_email", token=token)
+        message = EmailMessage()
+        message["From"] = config["sender"]
+        message["To"] = address
+        message["Subject"] = "Cat Visuals — подтверждение почты"
+        message.set_content("Открой ссылку и нажми «Подтвердить почту». Ссылка действует 24 часа.\n\n" + link)
+        with smtplib.SMTP_SSL(config["host"], int(config.get("port", 465)),
+                              timeout=8, context=ssl.create_default_context()) as smtp:
+            smtp.login(config["username"], config["password"])
+            smtp.send_message(message)
+    except (OSError, ValueError, KeyError, TypeError):
+        app.logger.warning("Could not send email confirmation")
+        flash("Не удалось отправить письмо. Попробуй снова войти через две минуты.")
+    else:
+        flash("Письмо отправлено. Открой ссылку в нём, чтобы подтвердить почту.")
+
+
+@app.route("/email/confirm/<token>", methods=["GET", "POST"])
+def confirm_email(token):
+    try:
+        uid, email = email_serializer().loads(token, max_age=86400)
+    except BadData:
+        flash("Ссылка недействительна или устарела. Войди, чтобы получить новую.")
+        return redirect(url_for("login"))
+    if request.method == "GET":
+        return render_template("confirm_email.html"), 200, {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+    check_csrf()
+    with get_database() as database:
+        database.execute("UPDATE users SET email_confirmed = 1 WHERE id = ? AND email = ? AND email_confirmed = 0",
+                         (uid, email))
+    flash("Почта подтверждена. Теперь можно войти.")
+    return redirect(url_for("login"), code=303)
 
 @app.route("/register", methods=["GET", "POST"])
 def register():
@@ -658,18 +776,21 @@ def register():
             flash("Ник должен содержать от 3 до 24 символов.")
         elif not username.replace("_", "").isalnum():
             flash("В нике разрешены буквы, цифры и знак подчёркивания.")
-        elif "@" not in email or len(email) > 254:
+        elif len(email) > 254 or not re.fullmatch(
+                r"[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+                r"@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", email
+        ):
             flash("Укажи корректный адрес почты.")
         elif len(password) < 12:
             flash("Пароль должен содержать не менее 12 символов.")
         else:
             try:
                 with get_database() as database:
-                    database.execute(
-                        "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)",
+                    created = database.execute(
+                        "INSERT INTO users (username, email, password_hash, email_confirmed) VALUES (?, ?, ?, 0)",
                         (username, email, generate_password_hash(password)),
                     )
-                flash("Аккаунт создан. Теперь войди.")
+                send_confirmation(created.lastrowid, email)
                 return redirect(url_for("login"))
             except sqlite3.IntegrityError:
                 flash("Такой ник или адрес почты уже используется.")
@@ -683,9 +804,13 @@ def login():
         password = request.form.get("password", "")
         with get_database() as database:
             user = database.execute(
-                "SELECT id, password_hash FROM users WHERE email = ?", (email,)
+                "SELECT id, password_hash, email_confirmed FROM users WHERE email = ?", (email,)
             ).fetchone()
         if user and check_password_hash(user["password_hash"], password):
+            if user["email_confirmed"] == 0:
+                send_confirmation(user["id"], email)
+                flash("Для входа сначала подтверди почту.")
+                return redirect(url_for("login"), code=303)
             after_login = session.get("after_login")
             session.clear()
             session.permanent = True
