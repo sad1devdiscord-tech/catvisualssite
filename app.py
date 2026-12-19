@@ -672,9 +672,11 @@ def launcher_me():
     user = launcher_user()
     if user is None:
         return jsonify({"error": "Токен недействителен или истёк."}), 401
+    owner_uid = private_setting("owner_uid")
     response = jsonify({
         "user_id": user["id"],
         "username": user["username"],
+        "role": "owner" if owner_uid == str(user["id"]) else "member",
         "access_active": bool(user["has_client_access"]),
         "lifetime_access": bool(user["lifetime_access"]),
         "subscription_ends_at": max(
