@@ -163,3 +163,79 @@ body .footer-legal a:hover { color: var(--cv-accent); }
 }
 
 .notification-tray .back-link { display: inline-block; margin: 12px 0 0; }
+
+.admin-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.admin-metric {
+  display: grid;
+  gap: 8px;
+}
+
+.admin-metric strong { font-size: 1.8rem; }
+.admin-search { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.admin-search > div { flex: 1 1 180px; }
+.admin-table-wrap { overflow-x: auto; margin-top: 16px; }
+.admin-table { width: 100%; border-collapse: collapse; text-align: left; }
+.admin-table :is(th, td) { padding: 12px 10px; border-bottom: 1px solid var(--cv-line); }
+.admin-table td { overflow-wrap: anywhere; }
+.admin-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
+@media (max-width: 750px) {
+  body .hero-visual:has(#click-gui) {
+    min-width: 0;
+    min-height: 0;
+    padding-bottom: 24px;
+  }
+
+  body #click-gui {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    min-height: 0;
+  }
+
+  #click-gui .gui-sidebar {
+    min-width: 0;
+    padding: 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--cv-line);
+  }
+
+  #click-gui .gui-brand { padding: 2px 0 10px; }
+  #click-gui .gui-user { display: none; }
+
+  #click-gui .gui-categories {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
+    gap: 5px;
+    overflow: visible;
+  }
+
+  #click-gui .gui-category {
+    justify-content: center;
+    min-height: 44px;
+    min-width: 0;
+    padding: 4px;
+    font-size: 12px;
+    white-space: normal;
+    transform: none;
+  }
+
+  #click-gui .gui-dot { display: none; }
+  #click-gui .gui-main { min-width: 0; padding: 12px; }
+  #click-gui .gui-topbar > div { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+  #click-gui .gui-topbar strong { font-size: 18px; }
+  #click-gui .gui-search input { font-size: 16px; min-width: 0; }
+  #click-gui .gui-list { max-height: min(54dvh, 390px); overflow: auto; }
+  #click-gui .gui-module-row { gap: 4px; min-height: 48px; }
+  #click-gui .gui-module-name { min-width: 0; overflow-wrap: anywhere; }
+  #click-gui :is(.gui-settings-button, .gui-icon-button) { min-width: 44px; min-height: 44px; }
+  #click-gui .gui-switch { flex-shrink: 0; min-width: 42px; min-height: 30px; }
+  #click-gui .gui-settings label { flex-wrap: wrap; }
+  #click-gui .gui-settings input[type="range"] { max-width: 100%; }
+}

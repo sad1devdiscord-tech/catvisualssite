@@ -17,6 +17,9 @@
       <a href="{{ url_for('community') }}">Сообщество</a>
       <a class="{% if request.endpoint == 'home' %}selected{% endif %}" href="{{ url_for('home') }}">Мой аккаунт</a>
       <a href="/#plans">Магазин</a>
+      {% if is_owner(user) %}
+        <a href="{{ url_for('admin_panel') }}"{% if request.endpoint == 'admin_panel' %} class="selected" aria-current="page"{% endif %}>Админ-панель</a>
+      {% endif %}
     </nav>
     <div class="top-actions">
       <details class="notification-menu">

@@ -226,6 +226,44 @@ def private_setting(filename):
     return path.read_text().strip() if path.exists() else ""
 
 
+def is_owner(user):
+    return user is not None and private_setting("owner_uid") == str(user["id"])
+
+
+app.jinja_env.globals["is_owner"] = is_owner
+
+
+@app.get("/admin")
+def admin_panel():
+    user, response = require_user()
+    if response:
+        return response
+    if not is_owner(user):
+        abort(403)
+
+    search = request.args.get("q", "").strip()[:100]
+    page = max(1, min(request.args.get("page", 1, type=int), 1_000_000))
+    page_size = 25
+    with get_database() as database:
+        totals = database.execute("""
+            SELECT
+                (SELECT COUNT(*) FROM users) AS users,
+                (SELECT COUNT(*) FROM payment_orders WHERE status = 'paid' AND kind = 'plan') AS plans,
+                (SELECT COUNT(*) FROM community_purchases) AS purchases
+        """).fetchone()
+        accounts = database.execute("""
+            SELECT id, username, email_confirmed, created_at
+            FROM users
+            WHERE instr(lower(username), lower(?)) > 0 OR CAST(id AS TEXT) = ? OR ? = ''
+            ORDER BY id DESC LIMIT ? OFFSET ?
+        """, (search, search, search, page_size + 1, (page - 1) * page_size)).fetchall()
+
+    return render_template(
+        "admin.html", user=user, totals=totals, accounts=accounts[:page_size],
+        search=search, page=page, has_next=len(accounts) > page_size,
+    ), 200, {"Cache-Control": "private, no-store"}
+
+
 def pally_api(method, path, values=None):
     token = private_setting("pally_api_token")
     if not token:
@@ -672,11 +710,10 @@ def launcher_me():
     user = launcher_user()
     if user is None:
         return jsonify({"error": "Токен недействителен или истёк."}), 401
-    owner_uid = private_setting("owner_uid")
     response = jsonify({
         "user_id": user["id"],
         "username": user["username"],
-        "role": "owner" if owner_uid == str(user["id"]) else "member",
+        "role": "owner" if is_owner(user) else "member",
         "access_active": bool(user["has_client_access"]),
         "lifetime_access": bool(user["lifetime_access"]),
         "subscription_ends_at": max(
