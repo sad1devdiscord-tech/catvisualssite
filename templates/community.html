@@ -1,12 +1,21 @@
 {% extends 'account_base.html' %}
 {% block title %}Сообщество{% endblock %}
 {% block content %}
-<div class="page-heading"><h1>Сообщество</h1><a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a></div>
-{% for kind, title in [('config', 'Конфиги'), ('resourcepack', 'Ресурспаки')] %}
-<section class="small-panel">
-  <h2>{{ title }}</h2>
-  {% set entries = products.items() | selectattr('1.kind', 'equalto', kind) | list %}
-  {% for slug, item in entries %}
+{% if not kind %}
+<div class="page-heading"><h1>Что хотите приобрести?</h1></div>
+<div class="community-options">
+  {% for key, name in categories.items() %}
+    <a class="small-panel" href="{{ url_for('community', kind=key) }}"><strong>{{ name }}</strong><span aria-hidden="true"> →</span></a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="page-heading">
+  <a class="back-link" href="{{ url_for('community') }}">← К выбору категории</a>
+  <h1>{{ title }}</h1>
+  <a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a>
+</div>
+<section class="small-panel" aria-label="{{ title }}">
+  {% for slug, item in products.items() %}
   <article class="client-download">
     <div><h3>{{ item.name }}</h3><p>{{ item.description }}</p></div>
     {% if slug in owned %}
@@ -22,5 +31,5 @@
   <p>Товары пока не добавлены.</p>
   {% endfor %}
 </section>
-{% endfor %}
+{% endif %}
 {% endblock %}

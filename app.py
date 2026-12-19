@@ -734,7 +734,10 @@ def update_friends():
                 database.execute("DELETE FROM friendships WHERE low_id = ? AND high_id = ?", (low, high))
             else:
                 abort(400)
-    return redirect(url_for("friends"), code=303)
+    destination = request.form.get("return_to")
+    if destination not in ("home", "notifications", "friends", "community"):
+        destination = "friends"
+    return redirect(url_for(destination), code=303)
 
 
 def email_serializer():
@@ -781,8 +784,10 @@ def confirm_email(token):
         return render_template("confirm_email.html"), 200, {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
     check_csrf()
     with get_database() as database:
-        database.execute("UPDATE users SET email_confirmed = 1 WHERE id = ? AND email = ? AND email_confirmed = 0",
-                         (uid, email))
+        confirmed = database.execute("UPDATE users SET email_confirmed = 1 WHERE id = ? AND email = ? AND email_confirmed = 0",
+                         (uid, email)).rowcount
+        if confirmed:
+            notify(database, uid, "Добро пожаловать!", "home")
     flash("Почта подтверждена. Теперь можно войти.")
     return redirect(url_for("login"), code=303)
 
@@ -824,7 +829,7 @@ def login():
         password = request.form.get("password", "")
         with get_database() as database:
             user = database.execute(
-                "SELECT id, password_hash, email_confirmed FROM users WHERE email = ?", (email,)
+                "SELECT id, username, password_hash, email_confirmed FROM users WHERE email = ?", (email,)
             ).fetchone()
         if user and check_password_hash(user["password_hash"], password):
             if user["email_confirmed"] == 0:
@@ -836,6 +841,7 @@ def login():
             session.permanent = True
             session["user_id"] = user["id"]
             csrf_token()
+            flash(f'Добро пожаловать! {user["username"]}')
             return redirect(after_login or url_for("home"))
         flash("Неверная почта или пароль.")
     return render_template("login.html")
@@ -1081,7 +1087,16 @@ def notification_count():
             "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND read_at IS NULL",
             (user_id,),
         ).fetchone()[0]
-    return {"unread_count": count}
+        preview = database.execute(
+            "SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 6",
+            (user_id,),
+        ).fetchall()
+        requests = database.execute("""
+            SELECT u.id, u.username FROM friendships f JOIN users u ON u.id = f.sender_id
+            WHERE ? IN (f.low_id, f.high_id) AND f.sender_id != ? AND f.accepted = 0
+            ORDER BY u.username LIMIT 10
+        """, (user_id, user_id)).fetchall()
+    return {"unread_count": count, "notification_preview": preview, "incoming_requests": requests}
 
 
 @app.route("/notifications", methods=["GET", "POST"])
@@ -1122,17 +1137,27 @@ def community_catalog():
     return products
 
 
-@app.get("/community")
-def community():
+COMMUNITY_CATEGORIES = {"config": "Конфиги", "resourcepack": "Ресурспаки"}
+
+
+@app.get("/community", defaults={"kind": None})
+@app.get("/community/category/<kind>")
+def community(kind):
     user, response = require_user()
     if response:
-        session["after_login"] = url_for("community")
+        session["after_login"] = url_for("community", kind=kind)
         return response
+    if kind is None:
+        return render_template("community.html", user=user, categories=COMMUNITY_CATEGORIES)
+    if kind not in COMMUNITY_CATEGORIES:
+        abort(404)
     with get_database() as database:
         owned = {row[0] for row in database.execute(
             "SELECT product_id FROM community_purchases WHERE user_id = ?", (user["id"],)
         )}
-    return render_template("community.html", user=user, products=community_catalog(), owned=owned)
+    products = {slug: product for slug, product in community_catalog().items() if product["kind"] == kind}
+    return render_template("community.html", user=user, kind=kind,
+                           title=COMMUNITY_CATEGORIES[kind], products=products, owned=owned)
 
 
 @app.post("/community/<slug>/buy")
@@ -1163,7 +1188,7 @@ def buy_community_product(slug):
             )
             notify(database, user["id"], f'Покупка «{product["name"]}» доступна для скачивания.', "community")
             flash("Покупка оформлена.")
-    return redirect(url_for("community"), code=303)
+    return redirect(url_for("community", kind=product["kind"]), code=303)
 
 
 @app.get("/community/<slug>/download")

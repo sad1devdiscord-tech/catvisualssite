@@ -1,0 +1,9 @@
+{% for sender in incoming_requests %}
+  <form class="notification-item" method="post" action="{{ url_for('update_friends') }}">
+    <span>Заявка в друзья от {{ sender.username }}</span>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="target_id" value="{{ sender.id }}">
+    <input type="hidden" name="return_to" value="{{ request.endpoint }}">
+    <button class="primary-button" name="action" value="accept">Принять</button>
+  </form>
+{% endfor %}

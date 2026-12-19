@@ -3,6 +3,7 @@
 {% block content %}
 <div class="page-heading"><h1>Уведомления</h1></div>
 <section class="small-panel">
+  {% include 'incoming_notifications.html' %}
   {% if unread_count %}
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
