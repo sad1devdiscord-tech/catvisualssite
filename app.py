@@ -639,6 +639,15 @@ def home():
     return render_template("dashboard.html", user=user)
 
 
+
+
+@app.get("/friends")
+def friends():
+    user, redirect_response = require_user()
+    if redirect_response:
+        return redirect_response
+    return render_template("friends.html", user=user)
+
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":

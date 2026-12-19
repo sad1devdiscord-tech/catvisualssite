@@ -1,0 +1,11 @@
+{% extends 'account_base.html' %}
+{% block title %}Друзья{% endblock %}
+{% block content %}
+  <div class="page-heading"><span class="eyebrow">Сообщество</span><h1>Друзья</h1></div>
+  <section class="small-panel friends-empty">
+    <div class="friends-orb" aria-hidden="true">✦</div>
+    <h2>Твоё место в сообществе</h2>
+    <p>Список друзей пока пуст. Возможность находить игроков и добавлять их появится здесь позже.</p>
+    <a class="secondary-button" href="{{ url_for('home') }}">Вернуться в профиль</a>
+  </section>
+{% endblock %}

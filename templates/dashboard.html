@@ -36,6 +36,10 @@
         <a class="primary-button" href="{{ url_for('topup') }}">＋ Пополнить баланс</a>
       </section>
       <section class="small-panel"><h3>Уведомления</h3><p>Новых уведомлений пока нет.</p></section>
+      <section class="small-panel friends-panel">
+        <div><h3>Друзья</h3><p>Пока здесь никого нет.</p></div>
+        <a class="secondary-button" href="{{ url_for('friends') }}">Открыть друзей</a>
+      </section>
     </aside>
   </div>
   <a class="logout-link" href="{{ url_for('logout') }}">Выйти из аккаунта</a>

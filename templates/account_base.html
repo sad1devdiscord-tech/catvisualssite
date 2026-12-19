@@ -12,6 +12,7 @@
     <a class="brand" href="/"><span>Cat Visuals</span></a>
     <nav class="topnav" aria-label="Основное меню">
       <a href="/">Главная</a>
+      <a href="{{ url_for('friends') }}">Друзья</a>
       <a href="/#community">Сообщество</a>
       <a class="{% if request.endpoint == 'home' %}selected{% endif %}" href="{{ url_for('home') }}">Мой аккаунт</a>
       <a href="/#plans">Магазин</a>
