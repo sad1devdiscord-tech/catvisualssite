@@ -19,13 +19,14 @@
       </div>
       <a class="secondary-button" href="{{ url_for('edit_profile') }}">✎ Редактировать профиль</a>
       <div class="client-download">
-        <div><strong>Игровой клиент</strong><p>{% if user['has_client_access'] %}Подписка активна. Лаунчер появится здесь позже.{% else %}Скачивание откроется после оплаты любого плана.{% endif %}</p></div>
+        <div><strong>Игровой клиент</strong><p>{% if user['has_client_access'] %}Играйте на здоровье!{% else %}Скачивание откроется после оплаты любого плана.{% endif %}</p></div>
         {% if user['has_client_access'] %}
           <a class="primary-button" href="{{ url_for('download_client') }}">↓ Скачать клиент</a>
         {% else %}
           <span class="secondary-button download-disabled" aria-disabled="true">🔒 Скачать клиент</span>
         {% endif %}
       </div>
+      <p><a class="back-link" href="{{ fabric_api_url }}">Скачать Fabric API для Minecraft 1.21.4 ↗</a></p>
     </section>
 
     <aside class="account-side">

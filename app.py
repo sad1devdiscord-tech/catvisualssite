@@ -671,7 +671,7 @@ def home():
         return redirect_response
     if request.args.get("payment") == "returned":
         flash("Возврат с оплаты выполнен. Баланс или подписка обновятся после подтверждения платежа Pally.")
-    return render_template("dashboard.html", user=user)
+    return render_template("dashboard.html", user=user, fabric_api_url=FABRIC_API_URL)
 
 
 
@@ -936,16 +936,43 @@ def topup():
     return render_template("topup.html", user=user)
 
 
-@app.get("/download")
-def download_client():
-    user, redirect_response = require_user()
-    if redirect_response:
-        return redirect_response
+CLIENT_JAR = BASE_DIR / "client_files" / "catvisuals-1.21.4.jar"
+FABRIC_API_URL = "https://modrinth.com/mod/fabric-api/version/0.119.4%2B1.21.4"
+
+
+def require_client_access():
+    user, response = require_user()
+    if response:
+        return user, response
     if not user["has_client_access"]:
         flash("Скачивание доступно после оплаты подписки.")
-        return redirect(url_for("home"))
-    flash("Лаунчер пока готовится. Ссылка для скачивания появится здесь позже.")
-    return redirect(url_for("home"))
+        return user, redirect(url_for("home"))
+    return user, None
+
+
+@app.get("/download")
+def download_client():
+    user, response = require_client_access()
+    if response:
+        return response
+    available = CLIENT_JAR.is_file()
+    return render_template(
+        "download.html", user=user, available=available, fabric_api_url=FABRIC_API_URL
+    ), (200 if available else 503), {"Cache-Control": "private, no-store"}
+
+
+@app.get("/download/client.jar")
+def download_client_file():
+    _, response = require_client_access()
+    if response:
+        return response
+    response = send_from_directory(
+        CLIENT_JAR.parent, CLIENT_JAR.name, as_attachment=True,
+        mimetype="application/java-archive",
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @app.get("/plans/<plan_slug>")

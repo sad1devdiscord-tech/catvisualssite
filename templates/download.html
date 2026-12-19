@@ -1,0 +1,22 @@
+{% extends 'account_base.html' %}
+{% block title %}Скачать клиент{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <a class="back-link" href="{{ url_for('home') }}">← Личный кабинет</a>
+    <h1>Скачать CatVisuals</h1>
+  </div>
+  <section class="small-panel">
+    <h2>Minecraft 1.21.4 · Fabric</h2>
+    {% if available %}
+      <p>Скачивание начнётся автоматически. Если браузер не начал загрузку, нажмите кнопку.</p>
+      <a class="primary-button" id="client-download-link" href="{{ url_for('download_client_file') }}" download>Скачать JAR</a>
+      <script>
+        document.getElementById('client-download-link').click();
+      </script>
+    {% else %}
+      <p>Файл пока недоступен. Попробуйте скачать его позже.</p>
+    {% endif %}
+    <p>Положите CatVisuals и Fabric API в папку <code>mods</code> сборки Minecraft 1.21.4 с Fabric Loader.</p>
+    <a class="secondary-button" href="{{ fabric_api_url }}">Скачать Fabric API 1.21.4 ↗</a>
+  </section>
+{% endblock %}
