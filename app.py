@@ -869,15 +869,16 @@ def mod_login():
         return jsonify(error="Аккаунт заблокирован."), 403
     if user["email_confirmed"] == 0:
         return jsonify(error="Подтвердите почту на сайте CatVisuals."), 403
+    remember = payload.get("remember") is True
     token = secrets.token_urlsafe(32)
     with get_database() as database:
         database.execute("DELETE FROM mod_login_attempts WHERE id = ?", (attempt,))
         database.execute("DELETE FROM launcher_tokens WHERE expires_at <= CURRENT_TIMESTAMP")
         database.execute("""
             INSERT INTO launcher_tokens (user_id, token_hash, expires_at)
-            VALUES (?, ?, datetime('now', '+12 hours'))
-        """, (user["id"], hashlib.sha256(token.encode()).hexdigest()))
-    response = jsonify(token=token)
+            VALUES (?, ?, CASE WHEN ? THEN '9999-12-31 23:59:59' ELSE datetime('now', '+12 hours') END)
+        """, (user["id"], hashlib.sha256(token.encode()).hexdigest(), remember))
+    response = jsonify(token=token, remembered=remember)
     response.headers["Cache-Control"] = "no-store"
     return response
 
