@@ -9,11 +9,26 @@
   --cv-primary: #6745cf;
 }
 
-html body {
-  color: var(--cv-text);
-  background: var(--cv-background);
-  font-family: Inter, system-ui, sans-serif;
+html {
+  min-height: 100%;
+  background: #26160f;
 }
+
+html body,
+html body.account-page {
+  min-height: 100vh;
+  color: var(--cv-text);
+  font-family: Inter, system-ui, sans-serif;
+  background:
+    linear-gradient(36deg, transparent 79%, #10090655 80%, #130b0788 86%, #130b07bb 87%),
+    radial-gradient(ellipse 111% 128% at 15% -34%,
+      #4a2c1e 24%, #2d1b13 79%, #352015 87%,
+      #784628 87.6%, #60371f 88.4%, #382014 94%,
+      #9c5d34 94.7%, #6f4126 95.5%, #26160f 100%) center / cover no-repeat fixed,
+    #26160f;
+}
+
+html:has(body.account-page) { color-scheme: dark; }
 
 :where(a, button, input, summary):focus-visible {
   outline: 2px solid var(--cv-accent);
@@ -238,17 +253,6 @@ body .footer-legal a:hover { color: var(--cv-accent); }
   #click-gui .gui-switch { flex-shrink: 0; min-width: 42px; min-height: 30px; }
   #click-gui .gui-settings label { flex-wrap: wrap; }
   #click-gui .gui-settings input[type="range"] { max-width: 100%; }
-}
-
-/* Paint the root canvas as well as the account page, including below short pages. */
-html:has(body.account-page) {
-  color-scheme: dark;
-  background-color: #101115;
-}
-
-html body.account-page {
-  min-height: 100vh;
-  background: radial-gradient(ellipse at 50% 0%, #21192f 0%, transparent 42rem), #101115;
 }
 
 .admin-shell {
