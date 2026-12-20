@@ -14,11 +14,23 @@
   <h1>{{ title }}</h1>
   <a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a>
 </div>
+<details class="small-panel community-sell">
+  <summary>Выставить {{ 'конфиг' if kind == 'config' else 'ресурспак' }} на продажу</summary>
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('sell_community_product', kind=kind) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="field-label">Название<input class="text-input" name="name" required minlength="3" maxlength="80"></label>
+    <label class="field-label">Описание<textarea class="text-input" name="description" rows="3" required maxlength="500"></textarea></label>
+    <label class="field-label">Цена в рублях<input class="text-input" name="amount" required inputmode="decimal" placeholder="Например, 150"></label>
+    <label class="field-label">ZIP-архив до 16 МБ<input class="text-input" type="file" name="archive" required accept=".zip,application/zip"></label>
+    {% if kind == 'resourcepack' %}<p>Файл pack.mcmeta должен лежать в корне архива.</p>{% endif %}
+    <button class="primary-button">Опубликовать товар</button>
+  </form>
+</details>
 <section class="small-panel" aria-label="{{ title }}">
   {% for slug, item in products.items() %}
   <article class="client-download">
-    <div><h3>{{ item.name }}</h3><p>{{ item.description }}</p></div>
-    {% if slug in owned %}
+    <div><h3>{{ item.name }}</h3><p>{{ item.description }}</p>{% if item.seller %}<p>Продавец: {{ item.seller }}</p>{% endif %}</div>
+    {% if slug in owned or item.seller_id == user.id %}
       <a class="primary-button" href="{{ url_for('download_community_product', slug=slug) }}">Скачать</a>
     {% else %}
       <form method="post" action="{{ url_for('buy_community_product', slug=slug) }}">

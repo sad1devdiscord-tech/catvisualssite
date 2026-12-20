@@ -8,6 +8,7 @@ import secrets
 import re
 import smtplib
 import ssl
+import zipfile
 from email.message import EmailMessage
 from itsdangerous import URLSafeTimedSerializer, BadData
 import sqlite3
@@ -19,7 +20,7 @@ from urllib.parse import urlparse, urlencode
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 
-from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_from_directory, session, url_for
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_file, send_from_directory, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
@@ -45,6 +46,18 @@ def get_database():
 def create_tables():
     with get_database() as database:
         database.execute("BEGIN IMMEDIATE")
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS community_listings (
+                id TEXT PRIMARY KEY,
+                seller_id INTEGER NOT NULL REFERENCES users(id),
+                kind TEXT NOT NULL CHECK (kind IN ('config', 'resourcepack')),
+                name TEXT NOT NULL,
+                description TEXT NOT NULL,
+                price_kopeks INTEGER NOT NULL CHECK (price_kopeks BETWEEN 1 AND 10000000),
+                archive BLOB NOT NULL
+            )
+        """)
+
         database.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -355,7 +368,7 @@ def admin_action():
     return redirect(url_for("admin_panel", section=sections[action], q=request.form.get("target", "")), code=303)
 
 
-def admin_amount():
+def parse_ruble_amount():
     raw = request.form.get("amount", "").strip().replace(",", ".")
     if not re.fullmatch(r"[0-9]{1,7}(?:[.][0-9]{1,2})?", raw) or Decimal(raw) <= 0:
         raise ValueError("Укажи положительную сумму в рублях, до двух знаков после запятой.")
@@ -366,7 +379,7 @@ def apply_admin_action(database, owner, action):
     if action == "promo":
         code = request.form.get("code", "").strip().lower()
         limit = request.form.get("limit", type=int)
-        amount = admin_amount()
+        amount = parse_ruble_amount()
         if not re.fullmatch(r"[a-z0-9_-]{3,48}", code) or not limit or not 1 <= limit <= 1_000_000:
             raise ValueError("Укажи код из 3–48 латинских букв, цифр, дефисов или подчёркиваний и лимит 1–1 000 000.")
         if database.execute("SELECT 1 FROM promo_codes WHERE code = ?", (code,)).fetchone():
@@ -381,7 +394,7 @@ def apply_admin_action(database, owner, action):
     if not account:
         raise ValueError("Аккаунт не найден.")
     if action in ("credit", "debit"):
-        amount = admin_amount()
+        amount = parse_ruble_amount()
         signed_amount = amount if action == "credit" else -amount
         balance = account["balance_kopeks"] + signed_amount
         if not 0 <= balance < 2**63:
@@ -1411,10 +1424,8 @@ COMMUNITY_FILES = BASE_DIR / "community_files"
 
 def community_catalog():
     raw = private_setting("community_catalog.json")
-    if not raw:
-        return {}
     products = {}
-    for product in json.loads(raw):
+    for product in json.loads(raw or "[]"):
         slug, filename, price = product["id"], product["file"], product["price_kopeks"]
         if (not re.fullmatch(r"[a-z0-9-]+", slug) or slug in products
                 or product["kind"] not in ("config", "resourcepack")
@@ -1422,10 +1433,70 @@ def community_catalog():
                 or not re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.zip", filename)):
             raise ValueError("Invalid community product")
         products[slug] = product
+    with get_database() as database:
+        listings = database.execute("""
+            SELECT l.id, l.seller_id, l.kind, l.name, l.description, l.price_kopeks,
+                   u.username AS seller, u.banned AS seller_banned
+            FROM community_listings l JOIN users u ON u.id = l.seller_id
+            ORDER BY l.rowid DESC
+        """).fetchall()
+    for listing in listings:
+        products.setdefault(listing["id"], dict(listing))
     return products
 
 
 COMMUNITY_CATEGORIES = {"config": "Конфиги", "resourcepack": "Ресурспаки"}
+
+
+COMMUNITY_UPLOAD_LIMIT = 16 * 1024 * 1024
+
+
+@app.post("/community/category/<kind>/sell")
+def sell_community_product(kind):
+    user, response = require_user()
+    if response:
+        return response
+    if kind not in COMMUNITY_CATEGORIES:
+        abort(404)
+    if request.content_length is None or request.content_length > COMMUNITY_UPLOAD_LIMIT + 32768:
+        abort(413)
+    check_csrf()
+    name = request.form.get("name", "").strip()
+    description = request.form.get("description", "").strip()
+    upload = request.files.get("archive")
+    back = url_for("community", kind=kind)
+    try:
+        amount = parse_ruble_amount()
+        if not 3 <= len(name) <= 80 or not 1 <= len(description) <= 500:
+            raise ValueError("Укажи название (3–80 символов) и описание (до 500 символов).")
+        if amount > 10_000_000:
+            raise ValueError("Максимальная цена — 100 000 ₽.")
+        if not upload or not upload.filename.lower().endswith(".zip"):
+            raise ValueError("Прикрепи ZIP-архив.")
+        archive = upload.stream.read(COMMUNITY_UPLOAD_LIMIT + 1)
+        if len(archive) > COMMUNITY_UPLOAD_LIMIT:
+            raise ValueError("Архив должен быть не больше 16 МБ.")
+        with zipfile.ZipFile(BytesIO(archive)) as zipped:
+            files = [entry for entry in zipped.infolist() if not entry.is_dir()]
+            if (not files or len(files) > 5000 or sum(entry.file_size for entry in files) > 128 * 1024 * 1024
+                    or any(entry.flag_bits & 1 or entry.filename.startswith(("/", "\\"))
+                           or ".." in entry.filename.replace("\\", "/").split("/")
+                           or re.match(r"^[A-Za-z]:", entry.filename)
+                           or (entry.external_attr >> 16) & 0o170000 == 0o120000
+                           for entry in files)):
+                raise ValueError("В ZIP есть неподдерживаемые файлы или превышен лимит распаковки.")
+            if kind == "resourcepack" and "pack.mcmeta" not in {entry.filename for entry in files}:
+                raise ValueError("В корне ZIP ресурспака должен быть pack.mcmeta.")
+    except (ValueError, zipfile.BadZipFile) as error:
+        flash(str(error) if isinstance(error, ValueError) else "ZIP повреждён или имеет неверный формат.")
+        return redirect(back, code=303)
+    with get_database() as database:
+        database.execute("""
+            INSERT INTO community_listings (id, seller_id, kind, name, description, price_kopeks, archive)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, ("listing-" + secrets.token_hex(16), user["id"], kind, name, description, amount, archive))
+    flash("Товар выставлен на продажу.")
+    return redirect(back, code=303)
 
 
 @app.get("/community", defaults={"kind": None})
@@ -1443,7 +1514,7 @@ def community(kind):
         owned = {row[0] for row in database.execute(
             "SELECT product_id FROM community_purchases WHERE user_id = ?", (user["id"],)
         )}
-    products = {slug: product for slug, product in community_catalog().items() if product["kind"] == kind}
+    products = {slug: product for slug, product in community_catalog().items() if product["kind"] == kind and (not product.get("seller_banned") or slug in owned)}
     return render_template("community.html", user=user, kind=kind,
                            title=COMMUNITY_CATEGORIES[kind], products=products, owned=owned)
 
@@ -1455,12 +1526,20 @@ def buy_community_product(slug):
         return response
     check_csrf()
     product = community_catalog().get(slug)
-    if not product or not (COMMUNITY_FILES / product["file"]).is_file():
+    if not product or ("file" in product and not (COMMUNITY_FILES / product["file"]).is_file()):
         abort(404)
     price = product["price_kopeks"]
+    seller_id = product.get("seller_id")
     with get_database() as database:
         database.execute("BEGIN IMMEDIATE")
-        if database.execute(
+        seller = database.execute(
+            "SELECT balance_kopeks, banned FROM users WHERE id = ?", (seller_id,)
+        ).fetchone() if seller_id else None
+        if seller_id == user["id"]:
+            flash("Свой товар можно скачать прямо с витрины.")
+        elif seller_id and (not seller or seller["banned"] or seller["balance_kopeks"] + price >= 2**63):
+            flash("Этот товар сейчас недоступен.")
+        elif database.execute(
             "SELECT 1 FROM community_purchases WHERE user_id = ? AND product_id = ?", (user["id"], slug)
         ).fetchone():
             flash("Этот товар уже куплен.")
@@ -1474,6 +1553,11 @@ def buy_community_product(slug):
                 "INSERT INTO community_purchases (user_id, product_id, price_kopeks) VALUES (?, ?, ?)",
                 (user["id"], slug, price),
             )
+            if seller_id:
+                database.execute(
+                    "UPDATE users SET balance_kopeks = balance_kopeks + ? WHERE id = ?", (price, seller_id)
+                )
+                notify(database, seller_id, f'Товар «{product["name"]}» куплен. На баланс начислено {price / 100:.2f} ₽.', "community")
             notify(database, user["id"], f'Покупка «{product["name"]}» доступна для скачивания.', "community")
             flash("Покупка оформлена.")
     return redirect(url_for("community", kind=product["kind"]), code=303)
@@ -1489,9 +1573,17 @@ def download_community_product(slug):
         owned = database.execute(
             "SELECT 1 FROM community_purchases WHERE user_id = ? AND product_id = ?", (user["id"], slug)
         ).fetchone()
-    if not product or not owned:
-        abort(404)
-    response = send_from_directory(COMMUNITY_FILES, product["file"], as_attachment=True)
+        if not product or (not owned and product.get("seller_id") != user["id"]):
+            abort(404)
+        if product.get("seller_id"):
+            archive = database.execute("SELECT archive FROM community_listings WHERE id = ?", (slug,)).fetchone()
+            if archive is None:
+                abort(404)
+            response = send_file(BytesIO(archive["archive"]), as_attachment=True,
+                                 download_name=slug + ".zip", mimetype="application/zip")
+        else:
+            response = send_from_directory(COMMUNITY_FILES, product["file"], as_attachment=True)
+    response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "private, no-store"
     return response
 

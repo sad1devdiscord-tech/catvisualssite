@@ -306,3 +306,8 @@ html body.account-page {
 @media (prefers-reduced-motion: no-preference) {
   .admin-content { animation: cv-arrive 360ms cubic-bezier(.22, 1, .36, 1) backwards; }
 }
+
+.community-sell { margin-bottom: 16px; }
+.community-sell summary { cursor: pointer; font-weight: 650; }
+.community-sell form { max-width: 520px; padding-top: 6px; }
+.community-sell .primary-button { margin-top: 10px; }
