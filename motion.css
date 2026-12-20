@@ -1,0 +1,67 @@
+@keyframes cv-arrive {
+  from { opacity: 0; translate: 0 9px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes cv-unfold {
+  from { opacity: 0; translate: 0 -4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+
+  :is(.notification-menu[open] > .notification-tray, #faq details[open] > p,
+      .gui-settings:not([hidden])) {
+    animation: cv-unfold 210ms cubic-bezier(.22, 1, .36, 1) backwards;
+  }
+
+  :is(.button, .auth-button, .primary-button, .secondary-button, .plan-button,
+      .gui-category, .gui-settings-button, .gui-icon-button) {
+    transition: translate 180ms ease, background-color 180ms ease,
+      border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  @media (hover: hover) {
+    :is(.button, .auth-button, .primary-button, .secondary-button, .plan-button):hover {
+      translate: 0 -2px;
+    }
+  }
+
+  :is(.button, .auth-button, .primary-button, .secondary-button, .plan-button,
+      .gui-category, .gui-settings-button, .gui-icon-button):active {
+    translate: 0 1px;
+  }
+}
+
+@keyframes cv-glass-in {
+  from { opacity: 0; transform: perspective(1050px) translateY(20px) rotateX(-8deg) translateZ(-40px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html body .cv-enter {
+    animation: cv-glass-in .66s cubic-bezier(.2,.8,.2,1) var(--cv-delay,0ms) backwards;
+  }
+  .community-sell[open] > form, .notification-menu:hover .notification-tray {
+    animation: cv-unfold .23s ease-out;
+  }
+  @media (hover:hover) and (pointer:fine) {
+    html body .cv-depth {
+      position:relative;
+      transition:transform .28s ease-out, border-color .25s, box-shadow .25s;
+    }
+    html body .cv-depth[data-lit] {
+      transform:perspective(1100px) rotateX(var(--cv-x)) rotateY(var(--cv-y));
+      border-color:#ffc4928c;
+      box-shadow:inset 0 1px #ffdfbc55,0 12px 32px #17080455,0 0 26px #e8893624;
+    }
+    .cv-depth::after {
+      content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+      background:radial-gradient(ellipse 340px 220px at var(--cv-point,50% 0%),#ffc08421,transparent);
+      opacity:0; transition:opacity .28s;
+    }
+    .cv-depth[data-lit]::after {opacity:1}
+    body :is(.primary-button,.plan-button,.auth-button,.button):hover {
+      box-shadow:inset 0 1px #ffe2c259,0 5px 22px #ef924939;
+    }
+  }
+}
