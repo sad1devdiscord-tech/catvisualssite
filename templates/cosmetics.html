@@ -8,7 +8,7 @@
 .wardrobe h2{margin:34px 0 15px;font-size:21px}
 .wardrobe-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
 .wardrobe .small-panel{padding:16px;margin:0;position:relative}
-.wardrobe svg{display:block;width:100%;height:104px;padding:20px;margin:0 auto 12px;color:#ffcd97;filter:drop-shadow(0 5px 9px #ff983849);background:radial-gradient(ellipse,#f79e4822,transparent 70%)}
+.wardrobe .model-preview{display:block;width:100%;height:164px;object-fit:contain;padding:8px;margin:0 auto 12px;color:#ffcd97;filter:drop-shadow(0 5px 9px #ff983849);background:radial-gradient(ellipse,#f79e4822,transparent 70%)}
 .wardrobe .new{position:absolute;top:14px;right:14px;color:#ffca91;font-size:11px;letter-spacing:.07em}
 .item-line{font-size:16px;margin-bottom:14px}
 .wardrobe .primary-button,.wardrobe .secondary-button,.collected{width:100%;min-height:44px}
@@ -18,40 +18,20 @@
 .wardrobe dialog p{line-height:1.55;margin:0 0 20px}
 .wardrobe dialog button{flex:1}
 @media(max-width:850px){.wardrobe-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:530px){.wardrobe-grid{grid-template-columns:1fr}.wardrobe svg{height:88px;padding:14px}}
+@media(max-width:530px){.wardrobe-grid{grid-template-columns:1fr}.wardrobe .model-preview{height:138px;padding:6px}}
 </style>
 <div class="wardrobe">
 <a class="back-link" href="{{ url_for('community') }}">← Сообщество</a>
 <div class="wardrobe-head page-heading"><h1>Косметика</h1>
 <div class="wardrobe-actions"><strong>{{ user.balance_kopeks // 100 }},{{ '%02d' % (user.balance_kopeks % 100) }} ₽</strong>
 <a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a></div></div>
-<p class="wardrobe-note">В коллекции {{ owned|length }} из 18. Покупки сохраняются в аккаунте. Надеть предметы в игре пока нельзя.</p>
-{% set icons = {
-'crown':'M5 43L2 16L18 28L30 8L42 28L58 16L55 43ZM7 50H53M30 30V35',
-'top_hat':'M15 40L11 7H49L45 40M15 31H45M14 39Q-8 43 12 50Q30 56 48 50Q68 43 46 39Z',
-'cat_ears':'M5 49L4 9Q13 10 23 22Q30 19 37 22Q47 10 56 9L55 49M11 33V21L17 26M49 33V21L43 26M8 49Q30 22 52 49',
-'cap':'M6 38Q6 10 28 10Q50 10 50 38ZM28 10Q39 20 36 38L55 43Q60 52 36 47L6 38M26 6H30',
-'wizard':'M12 41L27 10L47 4L36 18L47 41ZM13 41Q-9 48 15 53H45Q69 48 47 41M18 32H43M11 11V21M6 16H16',
-'halo':'M4 28A26 10 0 1 0 56 28A26 10 0 1 0 4 28M4 28V34A26 10 0 0 0 56 34V28M44 4V14M39 9H49',
-'wings':'M27 50Q5 48 3 8L26 21ZM33 50Q55 48 57 8L34 21ZM5 22L19 30M55 22L41 30M11 35L20 39M49 35L40 39',
-'katanas':'M5 55L18 42Q49 17 54 4Q51 22 22 46M11 34L26 49M55 55L37 37M23 27Q7 13 6 4Q8 16 17 27M49 34L34 49',
-'backpack':'M21 13Q21 2 30 3Q39 2 39 13M11 27Q11 12 30 12Q49 12 49 27V51Q49 55 44 55H16Q11 55 11 51ZM18 49V33H42V49ZM18 39H42M26 22H34',
-'quiver':'M12 23L37 34L21 56L7 50ZM20 26L30 4L32 14L21 23M30 29L48 7L47 17L36 24M11 30L32 39',
-'rocket':'M14 36Q21 9 55 5Q51 39 24 46ZM16 30L4 30L14 18H23M30 44V56L42 46V37M13 44L4 55M18 49L14 55M32 22A5 5 0 1 0 42 22A5 5 0 1 0 32 22',
-'shield':'M30 4L53 12V28Q53 44 30 56Q7 44 7 28V12ZM30 12V46M15 21H45',
-'cat':'M6 33L5 9L21 19Q30 16 39 19L55 9L54 33Q59 53 30 54Q1 53 6 33ZM16 33Q20 28 24 33M36 33Q40 28 44 33M27 41L30 43L33 41',
-'fox':'M5 6L23 19H37L55 6L51 30L57 34L30 54L3 34L9 30ZM9 30L24 36L30 48L36 36L51 30M27 47H33',
-'spirit':'M9 53V26A21 21 0 0 1 51 26V53L40 46L30 54L20 46ZM22 25V31M38 25V31',
-'bunny':'M17 28C-3 -5 22 -6 26 25H34C38 -6 63 -5 43 28Q63 53 30 54Q-3 53 17 28ZM21 36V39M39 36V39M28 45H32',
-'dragon':'M14 23L6 7L25 17L40 7L36 20L54 31L49 42H30L21 54H6L13 40L4 36ZM29 26L35 29M44 34H45M14 23L4 21L11 31',
-'bee':'M8 36A22 15 0 1 0 52 36A22 15 0 1 0 8 36M29 21C6 -5 3 20 18 23M29 21C52 -5 55 20 40 23M23 23V49M33 22V50M42 33V36M8 36H3'
-} %}
+<p class="wardrobe-note">В коллекции {{ owned|length }} из 18. Покупки сохраняются в аккаунте. После покупки откройте в клиенте Настройки → Косметика, нажмите «Обновить» и выберите предмет.</p>
 {% for group, items in groups.items() %}
 <h2>{{ group }}</h2><div class="wardrobe-grid">
 {% for slug,name,price,fresh in items %}
 <article class="small-panel">
 {% if fresh %}<strong class="new">НОВИНКА</strong>{% endif %}
-<svg aria-hidden="true" viewBox="0 0 60 60" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{ icons[slug] }}"/></svg>
+<img class="model-preview" src="{{ url_for('static', filename='cosmetics/' ~ slug ~ '.png') }}" alt="{{ name }}" loading="lazy">
 <div class="item-line"><strong>{{ name }}</strong><span>{{ price }} ₽</span></div>
 {% if slug in owned %}<span class="collected">✓ В коллекции</span>
 {% elif user.balance_kopeks < price * 100 %}<a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a>
