@@ -176,7 +176,7 @@
     <div class="hero-visual">
   <div class="gui-hint">Попробуй настройки клиента</div>
 
-  <div class="click-gui" id="click-gui">
+  <div class="click-gui" id="click-gui" hidden inert style="display:none">
     <aside class="gui-sidebar">
       <div class="gui-brand">
         <img src="assets/images/cat.svg" alt="" width="27" height="27">
@@ -469,6 +469,7 @@
   </footer>
 
 <script src="script.js"></script>
+<script src="/preview.js?v=1"></script>
 <script>
   fetch('/cgi-bin/auth.cgi/api/session', {credentials: 'same-origin', cache: 'no-store'})
     .then(response => response.ok ? response.json() : null)
