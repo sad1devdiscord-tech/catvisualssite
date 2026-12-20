@@ -376,3 +376,44 @@ body #plans .plan-button {
 }
 body :is(.button.primary, .primary-button, .auth-register):hover,
 body #plans .plan-button:hover { background: linear-gradient(150deg, #ad6d47, #945632); }
+
+/* Copper glass */
+body img[src$="/cat.svg"],body img[src$="/crossed-weapons.svg"]{
+ filter:brightness(0) saturate(100%) invert(83%) sepia(30%) saturate(660%) hue-rotate(330deg);
+}
+html body.cv-access{
+ display:grid;place-items:center;min-height:100vh;min-height:100svh;
+ padding:32px 18px;box-sizing:border-box;color-scheme:dark;
+}
+.access-stage{width:min(100%,420px);min-width:0;perspective:1050px}
+.access-glass{
+ display:grid;gap:22px;text-align:center;padding:clamp(23px,6vw,42px);
+ border:1px solid #ffcc9861;border-radius:30px;
+ background:radial-gradient(ellipse at var(--shine,20% 0%),#ffba7621,transparent 65%),linear-gradient(145deg,#623d2abc,#271710ed 77%);
+ backdrop-filter:blur(24px);box-shadow:inset 0 1px #fff3da54,inset 0 -2px #15090488,0 25px 60px #13080480,0 0 68px #da763119;
+ transition:transform .28s ease-out;transform-style:preserve-3d;
+}
+.access-glass a{color:#ffd4ac;text-decoration:none;font-size:15px}
+.access-glass a:hover{text-decoration:underline}
+.access-glass .access-brand{display:flex;align-items:center;justify-content:center;gap:10px;font-size:19px;font-weight:720;transform:translateZ(24px)}
+.access-brand svg{filter:drop-shadow(0 2px 12px #ff993c4d)}
+.access-glass h1{font-size:clamp(25px,6vw,32px);line-height:1.13;letter-spacing:-.04em;margin:0;color:#fff4ea}
+.access-glass p{font-size:14px;color:#ffddbd;margin:0;overflow-wrap:anywhere}
+.access-glass form,.access-glass label{display:grid;gap:17px;text-align:left;min-width:0}
+.access-glass label{gap:8px;font-size:14px;color:#f5deca}
+.access-glass input{min-width:0;width:100%;box-sizing:border-box;border-radius:13px;border:1px solid #ffcc983d;background:#1f100ab3;color:#fff6ec;padding:14px;font-size:16px;accent-color:#eaa86f}
+.access-glass input:focus{box-shadow:0 0 18px #ffa96326;outline:2px solid #efb37f;outline-offset:1px}
+.access-glass .access-action{
+ background:linear-gradient(170deg,#ffdaa9,#e89a5c);color:#311a0f;font:700 16px system-ui;
+ padding:15px;border-radius:14px;text-align:center;cursor:pointer;border:1px solid #ffd4aa;
+ box-shadow:inset 0 1px #fff9,0 6px 24px #ff8e382b;
+}
+@media(prefers-reduced-motion:no-preference){
+ .access-glass{animation:access-in .68s cubic-bezier(.2,.8,.2,1)}
+ .access-brand svg{animation:access-float 5s ease-in-out infinite}
+ .access-action{transition:transform .23s,box-shadow .23s}
+ .access-glass .access-action:hover{transform:translateY(-2px);box-shadow:0 6px 27px #ff994d55}
+ .access-glass .access-action:active{transform:translateY(1px)}
+}
+@keyframes access-in{from{opacity:0;transform:translateY(20px) rotateX(-11deg) translateZ(-55px)}}
+@keyframes access-float{50%{transform:translateY(-3px) rotateY(18deg)}}

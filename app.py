@@ -1077,7 +1077,7 @@ def register():
                 return redirect(url_for("login"))
             except sqlite3.IntegrityError:
                 flash("Такой ник или адрес почты уже используется.")
-    return render_template("register.html")
+    return render_template("auth_screen.html", mode="register")
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -1106,13 +1106,13 @@ def login():
             flash(f'Добро пожаловать! {user["username"]}')
             return redirect(after_login or url_for("home"))
         flash("Неверная почта или пароль.")
-    return render_template("login.html")
+    return render_template("auth_screen.html", mode="login")
 
 
 @app.get("/logout")
 def logout():
     session.clear()
-    return redirect(url_for("login"))
+    return render_template("auth_screen.html", mode="logout")
 
 
 @app.route("/profile/edit", methods=["GET", "POST"])

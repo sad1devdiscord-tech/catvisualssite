@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+{% set title = {'login':'Вход в аккаунт','register':'Регистрация','logout':'Вы вышли из аккаунта','confirm':'Подтверждение почты'}[mode] %}
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} — Cat Visuals</title>
+<link rel="stylesheet" href="/visual.css?v=copper3">
+</head>
+<body class="cv-access">
+<main class="access-stage">
+<section class="access-glass">
+<a class="access-brand" href="/">
+<svg width="44" height="44" viewBox="0 0 48 48" aria-hidden="true">
+<path fill="currentColor" d="M5 22 4 7Q4 3 8 5L17 11Q24 9 31 11L40 5Q44 3 44 7L43 22C56 51 -8 51 5 22Z"/>
+<path d="M11 25q4-5 8 0m10 0q4-5 8 0M21 31l3 2 3-2" stroke="#432417" fill="none" stroke-width="2.8" stroke-linecap="round"/>
+</svg>Cat Visuals</a>
+<h1>{{ title }}</h1>
+{% for msg in get_flashed_messages() %}<p role="status">{{ msg }}</p>{% endfor %}
+{% if mode == 'logout' %}
+<a class="access-action" href="{{ url_for('login') }}">Войти снова</a>
+<a href="/">Вернуться на главную</a>
+{% else %}
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% if mode == 'register' %}
+<label>Ник<input required name="username" minlength="3" maxlength="24" autocomplete="nickname" value="{{ request.form.get('username','') }}"></label>
+{% endif %}
+{% if mode != 'confirm' %}
+<label>Электронная почта<input type="email" name="email" autocomplete="username" required value="{{ request.form.get('email','') }}"></label>
+<label>Пароль<input type="password" name="password" required {% if mode=='register' %}minlength="12" placeholder="Минимум 12 символов" autocomplete="new-password"{% else %}autocomplete="current-password"{% endif %}></label>
+{% endif %}
+<button class="access-action">{{ {'login':'Войти','register':'Создать аккаунт','confirm':'Подтвердить почту'}[mode] }}</button>
+</form>
+{% if mode=='login' %}<a href="{{ url_for('register') }}">Создать аккаунт</a>
+{% else %}<a href="{{ url_for('login') }}">Вернуться ко входу</a>{% endif %}
+{% endif %}
+</section>
+</main>
+<script>
+const stage=document.querySelector('.access-stage');
+const glass=stage.firstElementChild;
+const motion=matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)');
+stage.onpointermove=e=>{
+ if(!motion.matches)return;
+ const b=stage.getBoundingClientRect(), x=(e.clientX-b.left)/b.width,y=(e.clientY-b.top)/b.height;
+ glass.style.transform='rotateY('+((x-.5)*8)+'deg) rotateX('+((.5-y)*7)+'deg)';
+ glass.style.setProperty('--shine', x*100+'% '+y*100+'%');
+};
+stage.onpointerleave=motion.onchange=()=>glass.removeAttribute('style');
+</script>
+</body></html>
