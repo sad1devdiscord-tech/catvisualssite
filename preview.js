@@ -174,7 +174,7 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
   const selectors=['.colors','#theme','#scale','#sound'];
   let sound=0;
   const picks=[
-    group('.colors',palettes.map(p=>p[0]),0,i=>{
+    group('.colors',palettes.map(p=>p[0]),palettes.findIndex(p=>p[0]==='Ember'),i=>{
       ['body','deep','accent','muted'].forEach((v,j)=>$('.frame').style.setProperty('--'+v,hex(palettes[i][j+1])));
     }),
     group('#theme',['Тёмный','Светлый'],0,i=>$('.frame').classList.toggle('light',!!i)),
