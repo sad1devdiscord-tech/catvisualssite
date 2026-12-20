@@ -92,6 +92,35 @@ main{position:static;flex:1}
 }
 @media(prefers-reduced-motion:no-preference){.frame,section,.row,#appearance,#files{animation:enter .32s cubic-bezier(.2,.8,.2,1) backwards}@keyframes enter{from{opacity:0;transform:translateY(2.4em)}}}
 @media(prefers-reduced-motion:reduce){*,*:before{transition:none!important}}
+.frame:before{z-index:2;content:'';position:absolute;top:1px;left:var(--glint,50%);transform:translateX(-50%);width:22%;height:2px;background:linear-gradient(90deg,transparent,#ffffff82,transparent);transition:left .16s;pointer-events:none}
+#modules{align-items:start}
+.row button{font-size:.76em;letter-spacing:.1em;color:var(--muted);padding:.7em}
+.sliders{background:var(--wash);padding:.5em .9em;border-radius:.65em}
+.sliders label{font-size:.9em;display:flex;align-items:center;gap:.45em;min-height:2.5em}
+.sliders :is(input,select){margin-left:auto;max-width:45%;accent-color:var(--accent)}
+.sliders option{color:#222}.sliders output{min-width:2.6em}
+.tabs button:last-child{width:9.75em}
+#fitting{display:grid;grid-template-columns:34% 1fr;gap:.6em}
+#fitting button,#fitting a{display:grid;place-items:center;background:var(--wash);font-size:.8em;color:inherit;text-decoration:none;border-radius:.65em;min-height:2em}
+#fitting button:is(:hover,[aria-pressed=true]),#fitting a:hover{background:var(--edge)}
+#doll{display:grid;gap:.25em;padding:.35em;background:#0002;border-radius:1em;grid-template-rows:auto auto 1fr auto}
+#doll,#rack{min-width:0;height:28.2em}
+#rack{display:grid;gap:.4em;grid-template-rows:1.7em minmax(0,1fr) 1.8em}
+#parts,#finish{display:flex;gap:.3em}
+#parts button,#finish button{flex:1}
+#tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4em;grid-template-rows:repeat(2,minmax(0,1fr))}
+#tiles button{min-height:0;grid-template-rows:minmax(0,1fr) 1.3em 1.3em;padding:.35em}
+#tiles small{font-size:1em;color:var(--accent)}
+#fitting canvas{width:100%;height:100%;min-width:0;min-height:0;object-fit:contain;touch-action:none;cursor:grab}
+#fitting canvas:active{cursor:grabbing}
+#fit-note{grid-column:1/-1}
+@container(max-width:550px){
+.tabs{padding-right:0;gap:.3em}.tabs button{padding:0 .2em}
+#fitting{grid-template-columns:1fr}
+#doll{grid-template-columns:1fr 42%;grid-template-rows:repeat(3,1fr);height:12em}
+#avatar{grid-area:1/1/4/2}
+#rack{height:24em}
+}
 </style>
 <button id="reopen" hidden>Открыть Click GUI</button>
 <div class="frame"><aside>
@@ -104,7 +133,7 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
 <label class="search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M13 13l5 5"/></svg><input type="search" placeholder="Поиск" aria-label="Поиск"></label>
 <section id="modules"></section>
 <section hidden id="settings">
-<div class="tabs"><button aria-pressed="true">Оформление</button><button>Конфиги</button></div>
+<div class="tabs"><button aria-pressed="true">Оформление</button><button>Конфиги</button><button>Косметика</button></div>
 <div id="appearance"><div class="colors"></div>
 <div class="setting" id="theme"><span>Режим</span></div>
 <div class="setting" id="scale"><span>Масштаб</span></div>
@@ -112,23 +141,78 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
 <label class="setting">Открыть Click GUI<input type="text" size="13" readonly value="ShiftRight"></label></div>
 <div id="files" hidden><div class="tools"><input type="text" placeholder="Название конфига" maxlength="24" size="15"><button>Создать</button><button disabled title="Доступно в игре">В папку</button><button>Обновить</button></div>
 <div id="configs"></div><small role="status">Только в этом предпросмотре</small></div>
+<div id="fitting" hidden>
+<div id="doll"><a href="/cgi-bin/auth.cgi/community/cosmetics" target="_blank" rel="noopener">Магазин</a><button id="refresh">Обновить</button>
+<canvas id="avatar" width="420" height="420" aria-label="Примерка на персонаже"></canvas><button id="clear">Снять всё</button></div>
+<div id="rack"><div id="parts"></div><div id="tiles"></div><div id="finish"></div></div>
+<small id="fit-note">Примерка · Нажмите, чтобы надеть. Потяните, чтобы повернуть.</small></div>
 </section></main></div>`;
   const $=s=>root.querySelector(s);
   const modules=$('#modules'), settings=$('#settings');
-  for(const name of ['Animations','Aspect Ratio','Block Overlay','Custom Hand','ItemPhysics','Scope Overlay']){
-    const label=document.createElement('label');
-    label.className='row';
-    label.innerHTML='<span>'+name+'</span><i>•••</i>';
-    const toggle=document.createElement('input');
-    toggle.type='checkbox';
-    toggle.checked=!['Aspect Ratio','Scope Overlay'].includes(name);
-    label.append(toggle);
-    modules.append(label);
+  const controls={
+    'Animations':[['Мод','Никакой|Smooth|Self|Self 2|Down|Forward|Touch|BlockHit|Pander|Curt|Ручки'],['Сила',3,0,10,1],['Скорость',7,0,10,1],['Угол',90,0,360,5]],
+    'Aspect Ratio':[['Соотношение',1.78,.5,3,.01]],
+    'Block Overlay':[],
+    'Custom Hand':['Левая','Правая'].flatMap(hand=>['X','Y','Z'].map(axis=>[hand+' рука по '+axis,0,-2,2,.1])),
+    ItemPhysics:[['Скорость вращения',1,.1,3,.1],['Наклон на земле',90,55,90,1]],
+    'Scope Overlay':[['Размер',.38,.25,.48,.01]],
+    ShaderESP:[['Режим','Tint|Pulse|Spectrum|Health'],['Цвет темы',true],['Цвет','#86d8ff'],['Насыщенность',.65,.1,1,.05],['Дальность',32,4,96,1],['Скорость',1,.2,3,.1]]
+  };
+  for(const [name,options] of Object.entries(controls)){
+    const card=document.createElement('div');
+    card.dataset.name=name;
+    card.innerHTML='<div class="row"><span>'+name+'</span><button aria-expanded="false" aria-label="Настройки '+name+'">•••</button><input type="checkbox" aria-label="'+name+'"></div><div class="sliders" hidden></div>';
+    const [row,panel]=card.children,button=row.querySelector('button'),toggle=row.lastChild;
+    toggle.checked=!['Aspect Ratio','Scope Overlay','ShaderESP'].includes(name);
+    button.hidden=!options.length;
+    button.onclick=()=>{
+      const opening=panel.hidden;
+      for(const open of modules.querySelectorAll('.sliders:not([hidden])')){
+        open.hidden=true;open.previousSibling.querySelector('button').setAttribute('aria-expanded','false');
+      }
+      panel.hidden=!opening;button.setAttribute('aria-expanded',String(opening));
+      if(opening)panel.scrollIntoView({block:'nearest'});
+    };
+    row.onclick=e=>{if(e.target===row||e.target===row.firstChild)toggle.click()};
+    row.oncontextmenu=e=>{e.preventDefault();if(options.length)button.click()};
+    const inputs=options.map(([title,value,min,max,step])=>{
+      const label=document.createElement('label');
+      label.textContent=title;
+      const choice=typeof value==='string'&&value.includes('|');
+      const control=document.createElement(choice?'select':'input');
+      if(choice)value.split('|').forEach(v=>control.add(new Option(v,v)));
+      else if(value===true){control.type='checkbox';control.checked=true}
+      else if(typeof value==='string'){control.type='color';control.value=value}
+      else Object.assign(control,{type:'range',min,max,step,value});
+      label.append(control);
+      if(control.type==='range')label.append(document.createElement('output'));
+      panel.append(label);
+      return control;
+    });
+    function update(){
+      for(const field of inputs)if(field.type==='range')field.nextSibling.value=field.value;
+      const mode=inputs[0]?.value;
+      if(name==='Animations'){
+        inputs[1].parentNode.hidden=['Pander','BlockHit','Forward','Curt','Никакой'].includes(mode);
+        inputs[3].parentNode.hidden=!mode.startsWith('Self');
+      }
+      if(name==='ShaderESP'){
+        inputs[1].parentNode.hidden=!['Tint','Pulse'].includes(mode);
+        inputs[2].parentNode.hidden=inputs[1].parentNode.hidden||inputs[1].checked;
+        inputs[5].parentNode.hidden=!['Pulse','Spectrum'].includes(mode);
+      }
+    }
+    panel.oninput=update;update();
+    modules.append(card);
   }
+  $('.frame').onpointermove=e=>{
+    const b=$('.frame').getBoundingClientRect();
+    $('.frame').style.setProperty('--glint',13+74*(e.clientX-b.left)/b.width+'%');
+  };
   function filter(){
     let count=0;
     for(const row of modules.children){
-      row.hidden=!row.firstChild.textContent.toLowerCase().includes($('.search input').value.trim().toLowerCase());
+      row.hidden=!row.dataset.name.toLowerCase().includes($('.search input').value.trim().toLowerCase());
       if(!row.hidden) count++;
     }
     $('header small').textContent=count?count+' мод.':'Нет совпадений';
@@ -137,7 +221,7 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
   $('.search input').oninput=filter;
   function show(open){
     modules.hidden=$('.search').hidden=$('header').hidden=open;
-    settings.hidden=!open;
+    settings.hidden=!open;if(open)startPaint();
     $('#gear').setAttribute('aria-pressed',String(open));
     $('nav button').setAttribute('aria-pressed',String(!open));
   }
@@ -184,13 +268,291 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
     group('#sound',['Выкл','Первый','Второй','Третий','Celestial'],0,i=>sound=i)
   ];
   modules.onchange=e=>{
-    if(!sound)return;
+    if(!sound||!e.target.closest('.row'))return;
     const on=e.target.checked;
     const file=sound===4?'celestial_'+(on?'on':'off'):'module_'+(on?'enable':'disable')+(sound===1?'':sound-1);
     const audio=new Audio('/cvui/'+file+'.ogg');audio.volume=.35;audio.play().catch(()=>{});
   };
+  // Orthographic cuboid renderer. Units match WardrobeRenderer's skin pixels.
+  function draw(canvas,group,id,angles,accent,time,wear){
+    const c=canvas.getContext('2d'),faces=[],stack=[];
+    const INK=0x202039,EDGE=0x484565,GOLD=0xffbf63,ICE=0xecf6ff,PINK=0xff99bd,SIDES=[-1,1];
+    let mat=new DOMMatrix().rotate(angles[0],angles[1],angles[2]);
+    const m={push(){stack.push(mat);mat=DOMMatrix.fromMatrix(mat)},pop(){mat=stack.pop()}};
+    const move=(x,y,z)=>mat.translateSelf(x,y,z),turn=a=>mat.rotateSelf(a),yaw=a=>mat.rotateSelf(0,a,0);
+    function box(x,y,z,w,h,d,color){
+      const pts=[];
+      for(let i=0;i<8;i++){
+        const a=x+(i&1?w:-w)/2,b=y+(i&2?h:-h)/2,k=z+(i&4?d:-d)/2;
+        pts.push([mat.m11*a+mat.m21*b+mat.m31*k+mat.m41,mat.m12*a+mat.m22*b+mat.m32*k+mat.m42,mat.m13*a+mat.m23*b+mat.m33*k+mat.m43]);
+      }
+      for(const [a,b,k,l] of [[0,1,3,2],[4,6,7,5],[0,2,6,4],[1,5,7,3],[0,4,5,1],[2,3,7,6]]){
+        const p=pts[a],q=pts[b],r=pts[k],s=pts[l];
+        const area=(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+        if(area<=0)continue;
+        const light=.72+.28*Math.min(1,area/(Math.hypot(...q.map((v,i)=>v-p[i]))*Math.hypot(...s.map((v,i)=>v-p[i]))||1))+(a===0&&b===4?.15:0);
+        faces.push([(p[2]+r[2])/2,p,q,r,s,'rgb('+[16,8,0].map(n=>Math.round((color>>n&255)*light)).join(',')+')']);
+      }
+    }
+        function hat(style){
+            if(style==4){
+                box(0,-8,0,9.5,2,9.5,INK); box(0,-9.6,0,8,1.3,8,accent);
+                box(0,-7.3,-6,9,.5,4,accent); box(0,-8,-4.9,2,1,.4,ICE);
+            } else if(style==5){
+                box(0,-8.7,0,13,.65,12,EDGE);
+                for(let i=0;i<6;i++)box(i*i*.09,-9.5-i,0,8-i*1.25,1.1,8-i*1.25,i==1?accent:INK);
+                box(0,-10.5,-3.6,1.4,1.4,.4,GOLD);
+            } else if(style==6){
+                move(0,-11+.4*Math.sin(time*.1),0);
+                for(let i=0;i<20;i++){
+                    yaw(18);
+                    box(0,0,5,1.65,.48,.65,i%5==0?ICE:accent);
+                }
+            } else if(style==1){
+                for(let i=0;i<4;i++){
+                    m.push(); yaw(i*90);
+                    box(0,-8,-4.72,10,1.35,.63,GOLD);
+                    box(0,-8,-5.08,8,.35,.18,INK);
+                    for(let j=-1;j<=1;j++){
+                        box(j*4,-9,-4.7,1,2,.7,GOLD);
+                        box(j*4,-10,-4.7,.78,.78,.78,accent);
+                    }
+                    move(0,-8,-5.25); turn(45); box(0,0,0,1.1,1.1,.4,accent);
+                    m.pop();
+                }
+            } else if(style==2){
+                box(0,-8.6,0,11,.65,10,INK);
+                box(0,-11,0,7,5,7,INK);
+                box(0,-13.5,0,7.5,.5,7.5,EDGE);
+                box(0,-9.6,0,7.2,1.25,7.2,accent);
+                box(2,-9.6,-3.7,1.4,1.4,.4,GOLD);
+                box(2,-9.6,-4,.8,.8,.3,INK);
+            } else if(style==3){
+                for(const side of SIDES){
+                    m.push(); move(side*3,-8,-1); turn(side*14);
+                    for(let i=0;i<4;i++) box(0,-i-.4,0,3.8-.8*i,1,2-.22*i,INK);
+                    box(0,-1,-1,2,.9,.3,accent); box(0,-2,-.9,1,1,.3,accent);
+                    m.pop();
+                }
+            }
+        }
+        function pet(style){
+            if(style==0)return;
+            m.push(); move(-9,-2+Math.sin(time*.12)*.65,-1);
+            turn(5*Math.sin(time*.09));
+            if(style==6){
+                box(0,0,0,4,3.4,5,GOLD);
+                for(const side of SIDES){
+                    box(0,0,side,4.1,3.5,.8,INK);
+                    box(side,0,-2.55,.65,.85,.2,INK);
+                    m.push(); move(side,-1.7,0); turn(side*(25*Math.sin(time*.65)-20));
+                    box(side*1.4,0,0,3,.3,1.8,ICE); m.pop();
+                }
+                m.pop();return;
+            }
+            let fur=style==4?ICE:style==5?0xff428979:style==1?EDGE:style==2?0xffef8441:accent;
+            box(0,1,0,3.5,3,3,fur);
+            box(0,1,-1.48,2,2,.3,ICE);
+            box(0,-1,-.35,4.6,3.6,4,fur);
+            for(const side of SIDES){
+                if(style==4){
+                    box(side,-4,0,1.35,3.8,1,ICE);box(side,-4,-.54,.6,2.7,.2,PINK);
+                } else if(style==5){
+                    box(side*1.5,-3.4,0,.8,2,.8,GOLD);
+                    m.push();move(side*1.6,0,1);turn(side*(Math.sin(time*.26)*20-35));
+                    box(side*1.25,0,0,2.5,2,.5,accent);box(side*2.7,-.5,0,1,2.8,.55,fur);m.pop();
+                } else if(style!=3){
+                    box(side*1.5,-3,0,1.5,1.6,1.5,fur);
+                    box(side*1.5,-3.1,-.8,.75,.9,.3,PINK);
+                    box(side*1.7,-3.9,0,.9,.55,1,style==2?INK:fur);
+                } else {
+                    m.push(); move(side*2,0,0);turn(side*(30+20*Math.sin(time*.32)));
+                    box(side,0,0,2,1.2,.6,ICE);m.pop();
+                }
+                box(side,-1.2,-2.4,.65,time%76<3?.16:1,.3,INK);
+                box(side*1.5,-.45,-2.4,.7,.24,.2,PINK);
+                box(side,2.4,-.5,1.1,.8,1.6,ICE);
+            }
+            box(0,-.48,-2.55,.5,.4,.4,style==3?ICE:PINK);
+            if(style!=3){
+                move(0,1,1.7);turn(45+20*Math.sin(time*.18));
+                box(0,-1,0,1.2,3,1.3,fur);box(0,-3,0,1.2,1,1.3,ICE);
+            }
+            m.pop();
+        }
+        function back(style){
+            if(style==4){
+                m.push();move(0,6,5);turn(27);
+                box(0,0,0,4,11,3,EDGE);
+                for(const side of SIDES)box(0,side*5,0,4.3,.9,3.3,GOLD);
+                for(let i=-1;i<=1;i++){
+                    box(i,-7,0,.4,5,.4,ICE);box(i,-9+i*.6,0,.9,2,1,accent);
+                }
+                m.pop();
+            } else if(style==5){
+                box(0,5,4,7,7,3,EDGE);
+                for(const side of SIDES){
+                    box(side*3,5,5,3.5,9,4,INK);box(side*3,3,5,3.7,2,4.2,accent);
+                    box(side*3,10,5,3,.9,3,ICE);box(side*3,11,5,2,2+Math.sin(time*.6),2,accent);
+                }
+            } else if(style==6){
+                for(let i=0;i<6;i++){
+                    box(0,i*2,4,12-i,2,1.6,GOLD);box(0,i*2,5,11-i,2,.6,INK);
+                }
+                m.push();move(0,4,5.6);turn(45);
+                box(0,0,0,5,5,.7,accent);box(0,0,.5,2,2,.6,ICE);m.pop();
+            }
+            if(style==3){
+                box(0,6,4,8,9,3,INK);
+                box(0,6,5.6,7.6,8.6,1,EDGE);
+                box(0,4,6.3,8,3,1,accent);
+                box(0,8,6.4,6,3,1,INK);
+                for(const side of SIDES){
+                    box(side*2,5.6,7,1,4,.5,INK);
+                    box(side*2,6,7.4,1.1,1,.4,GOLD);
+                    box(side*4.4,8,4,1.2,3.5,3,EDGE);
+                }
+            }
+            for(const side of SIDES){
+                m.push();
+                if(style==1){
+                    move(side*1.5,3,3.7);
+                    yaw(-side*(26+13*Math.sin(time*.105)));
+                    for(let row=0;row<3;row++){
+                        for(let i=0;i<8;i++){
+                            m.push();
+                            move(side*(1.1+i*1.55),1-i*.95+row*.35,row*.69);
+                            turn(-side*(12+i*4+row*6));
+                            let length=9-i*.38-row*2.15;
+                            let color=row==0?EDGE:row==1?accent:ICE;
+                            box(0,length/2,0,2.1,length,.76,color);
+                            box(0,length+.45,0,1.25,1,.65,color);
+                            box(0,length+1.18,0,.6,.55,.5,accent);
+                            m.pop();
+                        }
+                    }
+                    turn(-side*36);box(side*7,0,2,14,1.1,1,ICE);
+                    box(side*2,0,2.6,2,2,.8,accent);
+                } else if(style==2){
+                    move(0,5,side==1?4:5.6); turn(side*40);
+                    box(0,2,0,1.25,15,1,INK);
+                    box(.48,2,.5,.22,15,.22,accent);
+                    box(0,9.5,0,1.35,.8,1.1,GOLD);
+                    box(0,-5,0,1.4,1,1.1,GOLD);
+                    box(0,-6,0,4,.5,2,GOLD);
+                    box(0,-8.8,0,1,5,1,INK);
+                    for(let i=0;i<6;i++)box(0,-7-i*.72,0,1.13,.32,1.13,accent);
+                    box(0,-11.4,0,1.2,.6,1.2,GOLD);
+                }
+                m.pop();
+            }
+        }
+        if(wear){
+      move(0,-9,0);
+      box(0,-4,0,8,8,8,0x35384b);
+      for(const side of SIDES){
+        box(side*1.9,-4,-4.65,1.1,.85,.25,accent);
+        box(side*6,6,0,3.8,11.8,4,0x44475a);
+        box(side*6,9,0,3.9,.8,4.1,accent);
+        box(side*2,18,0,3.9,12,4,0x242338);
+        box(side*2,23,0,4,2,4.1,0x50516a);
+      }
+      box(0,6,0,8,12,4,INK);box(0,6,-2.05,.5,12,.2,accent);
+      m.push();hat(wear[0]);m.pop();pet(wear[1]);back(wear[2]);
+    }else if(group===0){move(0,10,0);hat(id)}
+    else if(group===1){move(9,2-Math.sin(time*.12)*.65,1);pet(id)}
+    else{move(0,id===1?0:-5,-5);back(id)}
+    const scale=canvas.width/(wear?42:group===0?18:group===1?13:id===1?44:28);
+    c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,canvas.width,canvas.height);
+    c.setTransform(scale,0,0,scale,canvas.width/2,canvas.height/2);
+    c.lineWidth=.5/scale;
+    for(const [,p,q,r,s,color] of faces.sort((a,b)=>b[0]-a[0])){
+      c.beginPath();c.moveTo(p[0],p[1]);for(const v of [q,r,s])c.lineTo(v[0],v[1]);
+      c.closePath();c.fillStyle=c.strokeStyle=color;c.fill();c.stroke();
+    }
+  }
+  const shop='/cgi-bin/auth.cgi/community/cosmetics';
+  const catalog=[
+    ['Корона Цилиндр Ушки Кепка Чародей Нимб','crown top_hat cat_ears cap wizard halo',[79,65,50,59,89,69]],
+    ['Кот Лиса Дух Заяц Дракон Пчела','cat fox spirit bunny dragon bee',[79,89,69,75,99,79]],
+    ['Крылья Катаны Рюкзак Колчан Ракета Щит','wings katanas backpack quiver rocket shield',[120,99,69,89,79,65]]
+  ];
+  const wear=[0,0,0],avatar=[-8,20,0],owned=new Set(),tiles=$('#tiles');
+  const resetAngle=g=>[-15.47,g===2?153.55:-26.36,0];
+  const angles=catalog.map((_,g)=>Array.from({length:6},()=>resetAngle(g)));
+  let category=0,finish=0;
+  function rotate(canvas,angle,initial){
+    let drag;
+    canvas.oncontextmenu=e=>e.preventDefault();
+    canvas.onpointerdown=e=>{
+      canvas.setPointerCapture(e.pointerId);
+      drag={x:e.clientX,y:e.clientY,start:angle.slice(),right:e.button===2};
+    };
+    canvas.onpointermove=e=>{
+      if(!drag)return;
+      const x=e.clientX-drag.x,y=e.clientY-drag.y;
+      if(Math.abs(x)+Math.abs(y)>3)drag.moved=true;
+      if(drag.right)angle[2]=drag.start[2]+x;
+      else{angle[1]=drag.start[1]+x;angle[0]=drag.start[0]-y}
+    };
+    canvas.onpointerup=()=>{
+      if(drag?.right&&!drag.moved)angle.splice(0,3,...initial);
+      if(drag?.moved)canvas.addEventListener('click',e=>e.stopPropagation(),{once:true});
+      drag=null;
+    };
+    canvas.onpointercancel=()=>drag=null;
+  }
+  rotate($('#avatar'),avatar,avatar.slice());
+  function list(){
+    tiles.replaceChildren();
+    const [names,ids,prices]=catalog[category];
+    names.split(' ').forEach((name,i)=>{
+      const tile=document.createElement('button');
+      tile.innerHTML='<canvas width="256" height="256"></canvas>'+name+'<small>'+
+        (owned.has(ids.split(' ')[i])?'Куплено':prices[i]+' р.')+'</small>';
+      tile.setAttribute('aria-pressed',String(wear[category]===i+1));
+      rotate(tile.firstChild,angles[category][i],resetAngle(category));
+      tile.onclick=()=>{
+        wear[category]=wear[category]===i+1?0:i+1;
+        avatar[1]=category===2?160:20;
+        [...tiles.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(wear[category]===j+1)));
+      };
+      tiles.append(tile);
+    });
+  }
+  group('#parts',['Шляпы','Питомцы','Спина'],0,i=>{category=i;list()});
+  group('#finish',['Тема','Лёд','Сакура','Янтарь'],0,i=>finish=i);
+  $('#clear').onclick=()=>{wear.fill(0);list()};
+  $('#refresh').onclick=async()=>{
+    const note=$('#fit-note');
+    note.textContent='Обновление коллекции…';
+    try{
+      const response=await fetch(shop,{cache:'no-store'});
+      const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+      if(!response.ok||!doc.querySelector('.wardrobe-grid'))throw Error();
+      owned.clear();
+      for(const img of doc.querySelectorAll('.wardrobe-grid article:has(.collected) img')){
+        owned.add(img.getAttribute('src').split('/').pop().split('.')[0]);
+      }
+      note.textContent='В коллекции '+owned.size+' из 18 · Примерка на сайте';
+    }catch{owned.clear();note.textContent='Чтобы увидеть покупки, войдите на сайт.'}
+    list();
+  };
+  const still=matchMedia('(prefers-reduced-motion: reduce)');
+  let last=0,raf;
+  function paint(now){
+    if(settings.hidden||$('#fitting').hidden||$('.frame').hidden)return;
+    raf=requestAnimationFrame(paint);
+    if(now-last<45)return;
+    last=now;
+    const accent=[palettes[Number($('.colors').dataset.index)][3],0x81eaff,0xff99bd,0xffbf63][finish];
+    const time=still.matches?0:now/50;
+    [...tiles.children].forEach((b,i)=>draw(b.firstChild,category,i+1,angles[category][i],accent,time));
+    draw($('#avatar'),0,0,avatar,accent,time,wear);
+  }
+  function startPaint(){cancelAnimationFrame(raf);raf=requestAnimationFrame(paint)}
   root.querySelectorAll('.tabs button').forEach((b,i)=>b.onclick=()=>{
-    $('#appearance').hidden=!!i;$('#files').hidden=!i;
+    $('#appearance').hidden=!!i;$('#files').hidden=i!==1;$('#fitting').hidden=i!==2;startPaint();
     root.querySelectorAll('.tabs button').forEach((btn,j)=>btn.setAttribute('aria-pressed',String(i===j)));
   });
   const key=$('[readonly]');
@@ -204,7 +566,7 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
     if(e.key==='Escape')show(false);
     else if(e.code===key.value&&!e.repeat&&!e.target.matches('input'))close(!$('.frame').hidden);
   });
-  const fields=[...modules.querySelectorAll('input'),key];
+  const fields=[...modules.querySelectorAll('input,select'),key];
   $('#files .tools button:last-child').onclick=()=>{$('[role=status]').textContent='Список обновлён'};
   const names=new Set();
   $('#files button').onclick=()=>{
@@ -212,7 +574,7 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
     if(!name||names.has(name)){$('[role=status]').textContent='Укажи новое имя';return}
     names.add(name);
     const row=document.createElement('div');
-    row.className='tools';row.style.overflowWrap='anywhere';row.append(document.createElement('span'));row.firstChild.textContent=name;
+    row.className='tools';row.style.overflowWrap='anywhere';row.append(document.createElement('span'));row.dataset.name=name;
     let data,opts;
     const save=()=>{opts=selectors.map(s=>Number($(s).dataset.index));data=fields.map(f=>f.type==='checkbox'?f.checked:f.value)};
     save();
@@ -222,7 +584,7 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
         if(title==='Save')save();
         else{
           fields.forEach((f,i)=>f[f.type==='checkbox'?'checked':'value']=data[i]);
-          picks.forEach((pick,i)=>pick(opts[i]));
+          picks.forEach((pick,i)=>pick(opts[i]));modules.querySelectorAll('.sliders').forEach(p=>p.oninput());
         }
         $('[role=status]').textContent=title==='Save'?'Сохранено в демо':'Загружено в демо';
       };
