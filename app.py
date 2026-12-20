@@ -44,6 +44,7 @@ def get_database():
 
 def create_tables():
     with get_database() as database:
+        database.execute("BEGIN IMMEDIATE")
         database.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,7 +77,8 @@ def create_tables():
                 activation_limit INTEGER
             )
         """)
-        database.execute("INSERT OR IGNORE INTO promo_codes VALUES ('newcatyear', 15000, NULL)")
+        if not database.execute("SELECT 1 FROM promo_codes WHERE code = ?", ("newcatyear",)).fetchone():
+            database.execute("INSERT INTO promo_codes VALUES (?, ?, NULL)", ("newcatyear", 15000))
         if "email_confirmed" not in columns:
             database.execute("ALTER TABLE users ADD COLUMN email_confirmed INTEGER")
         if "verification_sent_at" not in columns:
@@ -91,29 +93,39 @@ def create_tables():
                 CHECK (low_id < high_id AND sender_id IN (low_id, high_id))
             )
         """)
-        database.executescript("""
+        database.execute("""
             CREATE TABLE IF NOT EXISTS mod_login_attempts (
                 id INTEGER PRIMARY KEY,
                 ip TEXT NOT NULL,
                 email TEXT NOT NULL,
                 attempted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE INDEX IF NOT EXISTS mod_login_ip ON mod_login_attempts(ip);
-            CREATE INDEX IF NOT EXISTS mod_login_email ON mod_login_attempts(email);
+            )
+        """)
+        database.execute("""
+            CREATE INDEX IF NOT EXISTS mod_login_ip ON mod_login_attempts(ip)
+        """)
+        database.execute("""
+            CREATE INDEX IF NOT EXISTS mod_login_email ON mod_login_attempts(email)
+        """)
+        database.execute("""
             CREATE TABLE IF NOT EXISTS notifications (
                 id INTEGER PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id),
                 message TEXT NOT NULL,
                 destination TEXT NOT NULL,
                 read_at TEXT
-            );
-            CREATE INDEX IF NOT EXISTS notifications_by_user ON notifications(user_id, read_at, id);
+            )
+        """)
+        database.execute("""
+            CREATE INDEX IF NOT EXISTS notifications_by_user ON notifications(user_id, read_at, id)
+        """)
+        database.execute("""
             CREATE TABLE IF NOT EXISTS community_purchases (
                 user_id INTEGER NOT NULL REFERENCES users(id),
                 product_id TEXT NOT NULL,
                 price_kopeks INTEGER NOT NULL,
                 PRIMARY KEY (user_id, product_id)
-            );
+            )
         """)
         if "description" not in columns:
             database.execute("ALTER TABLE users ADD COLUMN description TEXT NOT NULL DEFAULT ''")
