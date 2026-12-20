@@ -143,6 +143,15 @@ def create_tables():
                 PRIMARY KEY (user_id, product_id)
             )
         """)
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS cosmetic_purchases (
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                slug TEXT NOT NULL,
+                price_kopeks INTEGER NOT NULL CHECK(price_kopeks > 0),
+                purchased_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (user_id, slug)
+            )
+        """)
         if "description" not in columns:
             database.execute("ALTER TABLE users ADD COLUMN description TEXT NOT NULL DEFAULT ''")
         if "balance_kopeks" not in columns:
@@ -882,6 +891,7 @@ def launcher_me():
         "user_id": user["id"],
         "username": user["username"],
         "role": "owner" if is_owner(user) else "member",
+        "cosmetics": owned_cosmetics(user["id"]),
         "access_active": bool(user["has_client_access"]),
         "lifetime_access": bool(user["lifetime_access"]),
         "subscription_ends_at": max(
@@ -1502,6 +1512,74 @@ def sell_community_product(kind):
         """, ("listing-" + secrets.token_hex(16), user["id"], kind, name, description, amount, archive, file_format))
     flash("Товар выставлен на продажу.")
     return redirect(back, code=303)
+
+
+# Stable item identifiers shared with the client. Prices are in whole rubles.
+COSMETIC_GROUPS = {
+    "Головные уборы": [
+        ("crown", "Корона", 79, False), ("top_hat", "Цилиндр", 65, False),
+        ("cat_ears", "Кошачьи ушки", 50, False), ("cap", "Кепка", 59, True),
+        ("wizard", "Чародей", 89, True), ("halo", "Нимб", 69, True),
+    ],
+    "На спину": [
+        ("wings", "Крылья", 120, False), ("katanas", "Катаны", 99, False),
+        ("backpack", "Рюкзак", 69, False), ("quiver", "Колчан", 89, True),
+        ("rocket", "Ракета", 79, True), ("shield", "Щит", 65, True),
+    ],
+    "Питомцы": [
+        ("cat", "Кот", 79, False), ("fox", "Лиса", 89, False),
+        ("spirit", "Дух", 69, False), ("bunny", "Заяц", 75, True),
+        ("dragon", "Дракон", 99, True), ("bee", "Пчела", 79, True),
+    ],
+}
+COSMETICS = {slug: (name, price * 100) for group in COSMETIC_GROUPS.values()
+             for slug, name, price, _ in group}
+
+
+def owned_cosmetics(user_id):
+    with get_database() as db:
+        return [r[0] for r in db.execute(
+            "SELECT slug FROM cosmetic_purchases WHERE user_id = ? ORDER BY slug", (user_id,)
+        )]
+
+
+@app.get("/community/cosmetics")
+def cosmetics():
+    user, response = require_user()
+    if response:
+        session["after_login"] = url_for("cosmetics")
+        return response
+    return render_template("cosmetics.html", user=user, groups=COSMETIC_GROUPS,
+                           owned=owned_cosmetics(user["id"]))
+
+
+@app.post("/community/cosmetics/<slug>/buy")
+def buy_cosmetic(slug):
+    user, response = require_user()
+    if response:
+        return response
+    check_csrf()
+    if slug not in COSMETICS:
+        abort(404)
+    name, price = COSMETICS[slug]
+    uid = user["id"]
+    with get_database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM cosmetic_purchases WHERE user_id=? AND slug=?",
+                      (uid, slug)).fetchone():
+            message = f"«{name}» уже в коллекции."
+        elif not db.execute("""
+            UPDATE users SET balance_kopeks=balance_kopeks-?
+            WHERE id=? AND banned=0 AND session_version=? AND balance_kopeks>=?
+        """, (price, uid, session.get("session_version", 0), price)).rowcount:
+            message = "Покупка не прошла. Проверь баланс и статус аккаунта."
+        else:
+            db.execute("INSERT INTO cosmetic_purchases(user_id,slug,price_kopeks) VALUES(?,?,?)",
+                       (uid, slug, price))
+            message = f"«{name}» в коллекции. Списано {price // 100} ₽."
+            notify(db, uid, message, "cosmetics")
+    flash(message)
+    return redirect(url_for("cosmetics"), code=303)
 
 
 @app.get("/community", defaults={"kind": None})
