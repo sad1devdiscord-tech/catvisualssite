@@ -67,6 +67,9 @@ def create_tables():
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        listing_columns = {row["name"] for row in database.execute("PRAGMA table_info(community_listings)")}
+        if "file_format" not in listing_columns:
+            database.execute("ALTER TABLE community_listings ADD COLUMN file_format TEXT NOT NULL DEFAULT 'zip'")
         columns = {row["name"] for row in database.execute("PRAGMA table_info(users)")}
         if "session_version" not in columns:
             database.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
@@ -1464,6 +1467,7 @@ def sell_community_product(kind):
     name = request.form.get("name", "").strip()
     description = request.form.get("description", "").strip()
     upload = request.files.get("archive")
+    file_format = "cat" if kind == "config" else "zip"
     back = url_for("community", kind=kind)
     try:
         amount = parse_ruble_amount()
@@ -1471,30 +1475,31 @@ def sell_community_product(kind):
             raise ValueError("Укажи название (3–80 символов) и описание (до 500 символов).")
         if amount > 10_000_000:
             raise ValueError("Максимальная цена — 100 000 ₽.")
-        if not upload or not upload.filename.lower().endswith(".zip"):
-            raise ValueError("Прикрепи ZIP-архив.")
+        if not upload or not upload.filename.lower().endswith("." + file_format):
+            raise ValueError(f"Прикрепи файл .{file_format}.")
         archive = upload.stream.read(COMMUNITY_UPLOAD_LIMIT + 1)
-        if len(archive) > COMMUNITY_UPLOAD_LIMIT:
-            raise ValueError("Архив должен быть не больше 16 МБ.")
-        with zipfile.ZipFile(BytesIO(archive)) as zipped:
-            files = [entry for entry in zipped.infolist() if not entry.is_dir()]
-            if (not files or len(files) > 5000 or sum(entry.file_size for entry in files) > 128 * 1024 * 1024
-                    or any(entry.flag_bits & 1 or entry.filename.startswith(("/", "\\"))
-                           or ".." in entry.filename.replace("\\", "/").split("/")
-                           or re.match(r"^[A-Za-z]:", entry.filename)
-                           or (entry.external_attr >> 16) & 0o170000 == 0o120000
-                           for entry in files)):
-                raise ValueError("В ZIP есть неподдерживаемые файлы или превышен лимит распаковки.")
-            if kind == "resourcepack" and "pack.mcmeta" not in {entry.filename for entry in files}:
-                raise ValueError("В корне ZIP ресурспака должен быть pack.mcmeta.")
+        if not 0 < len(archive) <= COMMUNITY_UPLOAD_LIMIT:
+            raise ValueError("Файл должен быть непустым и не больше 16 МБ.")
+        if kind == "resourcepack":
+            with zipfile.ZipFile(BytesIO(archive)) as zipped:
+                files = [entry for entry in zipped.infolist() if not entry.is_dir()]
+                if (not files or len(files) > 5000 or sum(entry.file_size for entry in files) > 128 * 1024 * 1024
+                        or any(entry.flag_bits & 1 or entry.filename.startswith(("/", "\\"))
+                               or ".." in entry.filename.replace("\\", "/").split("/")
+                               or re.match(r"^[A-Za-z]:", entry.filename)
+                               or (entry.external_attr >> 16) & 0o170000 == 0o120000
+                               for entry in files)):
+                    raise ValueError("В ZIP есть неподдерживаемые файлы или превышен лимит распаковки.")
+                if kind == "resourcepack" and "pack.mcmeta" not in {entry.filename for entry in files}:
+                    raise ValueError("В корне ZIP ресурспака должен быть pack.mcmeta.")
     except (ValueError, zipfile.BadZipFile) as error:
         flash(str(error) if isinstance(error, ValueError) else "ZIP повреждён или имеет неверный формат.")
         return redirect(back, code=303)
     with get_database() as database:
         database.execute("""
-            INSERT INTO community_listings (id, seller_id, kind, name, description, price_kopeks, archive)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, ("listing-" + secrets.token_hex(16), user["id"], kind, name, description, amount, archive))
+            INSERT INTO community_listings (id, seller_id, kind, name, description, price_kopeks, archive, file_format)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, ("listing-" + secrets.token_hex(16), user["id"], kind, name, description, amount, archive, file_format))
     flash("Товар выставлен на продажу.")
     return redirect(back, code=303)
 
@@ -1576,11 +1581,15 @@ def download_community_product(slug):
         if not product or (not owned and product.get("seller_id") != user["id"]):
             abort(404)
         if product.get("seller_id"):
-            archive = database.execute("SELECT archive FROM community_listings WHERE id = ?", (slug,)).fetchone()
+            archive = database.execute("SELECT archive, file_format FROM community_listings WHERE id = ?", (slug,)).fetchone()
             if archive is None:
                 abort(404)
-            response = send_file(BytesIO(archive["archive"]), as_attachment=True,
-                                 download_name=slug + ".zip", mimetype="application/zip")
+            is_config = archive["file_format"] == "cat"
+            response = send_file(
+                BytesIO(archive["archive"]), as_attachment=True,
+                download_name=slug + (".cat" if is_config else ".zip"),
+                mimetype="application/octet-stream" if is_config else "application/zip",
+            )
         else:
             response = send_from_directory(COMMUNITY_FILES, product["file"], as_attachment=True)
     response.headers["X-Content-Type-Options"] = "nosniff"
