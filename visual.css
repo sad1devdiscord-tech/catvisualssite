@@ -250,3 +250,59 @@ html body.account-page {
   min-height: 100vh;
   background: radial-gradient(ellipse at 50% 0%, #21192f 0%, transparent 42rem), #101115;
 }
+
+.admin-shell {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: 20px;
+  color: #e6edff;
+}
+
+.admin-shell :is(.admin-sidebar, .admin-content) {
+  border: 1px solid #273851;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #16243c, #101a2d 62%);
+  padding: clamp(14px, 2.4vw, 24px);
+}
+
+.admin-sidebar { align-self: start; }
+.admin-sidebar strong { display: block; margin-bottom: 16px; }
+.admin-sidebar nav { display: grid; gap: 6px; }
+.admin-sidebar a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  min-height: 42px;
+  border-radius: 9px;
+  color: #b7c8e5;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+.admin-sidebar a span { width: 18px; text-align: center; color: #90b4ff; }
+.admin-sidebar a:is(:hover, [aria-current]) { background: #23395e; color: #fff; }
+.admin-content .page-heading { margin-bottom: 14px; }
+.admin-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.admin-controls label { display: grid; gap: 6px; color: #bac9e3; }
+.admin-controls :is(input, select) {
+  width: 100%;
+  min-width: 90px;
+  padding: 9px;
+  min-height: 38px;
+  border: 1px solid #344964;
+  border-radius: 8px;
+  background: #0e192c;
+  color: #e6edff;
+}
+.admin-row-action > :is(input:not([type="hidden"]), select) { width: auto; max-width: 140px; }
+.admin-content .admin-table { font-size: .9rem; }
+.admin-content .admin-table :is(th, td) { border-color: #293a55; }
+.admin-content small { color: #a7b9d6; }
+.admin-status { display: inline-block; border-radius: 8px; padding: 4px 8px; background: #1d3451; color: #c4deff; }
+.admin-blocked { background: #3a2439; color: #f9bad3; }
+@media (max-width: 700px) {
+  .admin-shell { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .admin-sidebar nav { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-content { animation: cv-arrive 360ms cubic-bezier(.22, 1, .36, 1) backwards; }
+}

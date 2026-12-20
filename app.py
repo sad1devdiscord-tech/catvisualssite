@@ -54,6 +54,29 @@ def create_tables():
             )
         """)
         columns = {row["name"] for row in database.execute("PRAGMA table_info(users)")}
+        if "session_version" not in columns:
+            database.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
+        if "banned" not in columns:
+            database.execute("ALTER TABLE users ADD COLUMN banned INTEGER NOT NULL DEFAULT 0")
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS admin_log (
+                id INTEGER PRIMARY KEY,
+                operation TEXT NOT NULL UNIQUE,
+                actor_id INTEGER NOT NULL,
+                target_id INTEGER,
+                action TEXT NOT NULL,
+                detail TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        database.execute("""
+            CREATE TABLE IF NOT EXISTS promo_codes (
+                code TEXT PRIMARY KEY,
+                amount_kopeks INTEGER NOT NULL,
+                activation_limit INTEGER
+            )
+        """)
+        database.execute("INSERT OR IGNORE INTO promo_codes VALUES ('newcatyear', 15000, NULL)")
         if "email_confirmed" not in columns:
             database.execute("ALTER TABLE users ADD COLUMN email_confirmed INTEGER")
         if "verification_sent_at" not in columns:
@@ -188,8 +211,8 @@ def current_user():
                        AND p.kind = 'plan' AND p.status = 'paid'
                        AND (p.plan_slug = 'lifetime' OR p.access_until > CURRENT_TIMESTAMP))
                      THEN 1 ELSE 0 END AS has_client_access
-            FROM users WHERE id = ?
-        """, (user_id,)).fetchone()
+            FROM users WHERE id = ? AND banned = 0 AND session_version = ?
+        """, (user_id, session.get("session_version", 0))).fetchone()
         if user:
             database.execute("UPDATE users SET last_seen = CURRENT_TIMESTAMP WHERE id = ?", (user_id,))
     if user is None:
@@ -233,6 +256,32 @@ def is_owner(user):
 app.jinja_env.globals["is_owner"] = is_owner
 
 
+ADMIN_SECTIONS = {
+    "accounts": ("◎", "Аккаунты"), "balances": ("₽", "Балансы"),
+    "subscriptions": ("◷", "Подписки"), "blocks": ("⊘", "Блокировки"),
+    "promos": ("◇", "Промокоды"), "payments": ("▤", "Платежи"), "logs": ("≡", "Логи"),
+}
+ADMIN_LISTS = {
+    "promos": """SELECT p.*, (SELECT COUNT(*) FROM promo_redemptions r WHERE r.code = p.code)
+                 AS used FROM promo_codes p ORDER BY p.rowid DESC""",
+    "payments": """SELECT id, user_id, kind, amount_kopeks, currency, status, created_at, paid_at
+                   FROM payment_orders ORDER BY created_at DESC, id DESC""",
+    "logs": "SELECT * FROM admin_log ORDER BY id DESC",
+}
+ADMIN_ACCOUNTS = """
+    SELECT u.id, u.username, u.balance_kopeks, u.banned, u.created_at,
+           (u.lifetime_access = 1 OR EXISTS (
+               SELECT 1 FROM payment_orders WHERE user_id = u.id AND kind = 'plan'
+                 AND status = 'paid' AND plan_slug = 'lifetime'
+           )) AS lifetime,
+           MAX(COALESCE(u.subscription_ends_at, ''), COALESCE((
+               SELECT MAX(access_until) FROM payment_orders WHERE user_id = u.id
+                 AND kind = 'plan' AND status = 'paid'
+           ), '')) AS expires
+    FROM users u
+"""
+
+
 @app.get("/admin")
 def admin_panel():
     user, response = require_user()
@@ -241,27 +290,113 @@ def admin_panel():
     if not is_owner(user):
         abort(403)
 
+    section = request.args.get("section", "accounts")
+    if section not in ADMIN_SECTIONS:
+        abort(404)
     search = request.args.get("q", "").strip()[:100]
     page = max(1, min(request.args.get("page", 1, type=int), 1_000_000))
-    page_size = 25
+    paging = (26, (page - 1) * 25)
     with get_database() as database:
-        totals = database.execute("""
-            SELECT
-                (SELECT COUNT(*) FROM users) AS users,
-                (SELECT COUNT(*) FROM payment_orders WHERE status = 'paid' AND kind = 'plan') AS plans,
-                (SELECT COUNT(*) FROM community_purchases) AS purchases
-        """).fetchone()
-        accounts = database.execute("""
-            SELECT id, username, email_confirmed, created_at
-            FROM users
-            WHERE instr(lower(username), lower(?)) > 0 OR CAST(id AS TEXT) = ? OR ? = ''
-            ORDER BY id DESC LIMIT ? OFFSET ?
-        """, (search, search, search, page_size + 1, (page - 1) * page_size)).fetchall()
+        if section in ADMIN_LISTS:
+            rows = database.execute(ADMIN_LISTS[section] + " LIMIT ? OFFSET ?", paging).fetchall()
+        else:
+            rows = database.execute(ADMIN_ACCOUNTS + """
+                WHERE (? = '' OR instr(lower(u.username), lower(?)) > 0 OR CAST(u.id AS TEXT) = ?)
+                ORDER BY u.id DESC LIMIT ? OFFSET ?
+            """, (search, search, search, *paging)).fetchall()
 
     return render_template(
-        "admin.html", user=user, totals=totals, accounts=accounts[:page_size],
-        search=search, page=page, has_next=len(accounts) > page_size,
+        "admin.html", user=user, sections=ADMIN_SECTIONS, section=section,
+        rows=rows[:25], search=search, page=page, has_next=len(rows) > 25,
+        now=datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"), secrets=secrets,
     ), 200, {"Cache-Control": "private, no-store"}
+
+
+@app.post("/admin/action")
+def admin_action():
+    user, response = require_user()
+    if response:
+        return response
+    if not is_owner(user):
+        abort(403)
+    check_csrf()
+    action = request.form.get("action")
+    sections = {"credit": "balances", "debit": "balances", "grant": "subscriptions",
+                "ban": "blocks", "unban": "blocks", "promo": "promos"}
+    operation = request.form.get("operation", "")
+    if action not in sections or not re.fullmatch(r"[a-f0-9]{32}", operation):
+        abort(400)
+    try:
+        with get_database() as database:
+            database.execute("BEGIN IMMEDIATE")
+            if database.execute("SELECT 1 FROM admin_log WHERE operation = ?", (operation,)).fetchone():
+                raise ValueError("Это действие уже выполнено.")
+            target, detail = apply_admin_action(database, user, action)
+            database.execute("""
+                INSERT INTO admin_log (operation, actor_id, target_id, action, detail)
+                VALUES (?, ?, ?, ?, ?)
+            """, (operation, user["id"], target, action, detail))
+    except ValueError as error:
+        flash(str(error))
+    else:
+        flash("Изменения сохранены.")
+    return redirect(url_for("admin_panel", section=sections[action], q=request.form.get("target", "")), code=303)
+
+
+def admin_amount():
+    raw = request.form.get("amount", "").strip().replace(",", ".")
+    if not re.fullmatch(r"[0-9]{1,7}(?:[.][0-9]{1,2})?", raw) or Decimal(raw) <= 0:
+        raise ValueError("Укажи положительную сумму в рублях, до двух знаков после запятой.")
+    return int(Decimal(raw) * 100)
+
+
+def apply_admin_action(database, owner, action):
+    if action == "promo":
+        code = request.form.get("code", "").strip().lower()
+        limit = request.form.get("limit", type=int)
+        amount = admin_amount()
+        if not re.fullmatch(r"[a-z0-9_-]{3,48}", code) or not limit or not 1 <= limit <= 1_000_000:
+            raise ValueError("Укажи код из 3–48 латинских букв, цифр, дефисов или подчёркиваний и лимит 1–1 000 000.")
+        if database.execute("SELECT 1 FROM promo_codes WHERE code = ?", (code,)).fetchone():
+            raise ValueError("Этот промокод уже существует.")
+        database.execute("INSERT INTO promo_codes VALUES (?, ?, ?)", (code, amount, limit))
+        return None, f"{code} · {amount / 100:.2f} ₽ · лимит {limit}"
+
+    target = request.form.get("target", type=int)
+    if target is None or not 1 <= target < 2**63:
+        raise ValueError("Некорректный UID.")
+    account = database.execute(ADMIN_ACCOUNTS + " WHERE u.id = ?", (target,)).fetchone()
+    if not account:
+        raise ValueError("Аккаунт не найден.")
+    if action in ("credit", "debit"):
+        amount = admin_amount()
+        signed_amount = amount if action == "credit" else -amount
+        balance = account["balance_kopeks"] + signed_amount
+        if not 0 <= balance < 2**63:
+            raise ValueError("Недостаточно средств или превышен лимит баланса.")
+        database.execute("UPDATE users SET balance_kopeks = ? WHERE id = ?", (balance, target))
+        return target, f"{signed_amount / 100:+.2f} ₽"
+    if action == "grant":
+        plan = request.form.get("plan")
+        if plan not in PLAN_CATALOG or account["lifetime"]:
+            raise ValueError("Выбери доступный тариф для аккаунта без бессрочной подписки.")
+        if plan == "lifetime":
+            database.execute("UPDATE users SET lifetime_access = 1 WHERE id = ?", (target,))
+            return target, "Навсегда"
+        start = datetime.utcnow()
+        if account["expires"]:
+            start = max(start, datetime.fromisoformat(account["expires"]))
+        expires = add_calendar_months(start, 1 if plan == "month" else 3).strftime("%Y-%m-%d %H:%M:%S")
+        database.execute("UPDATE users SET subscription_ends_at = ? WHERE id = ?", (expires, target))
+        return target, f"{PLAN_CATALOG[plan]['name']} · до {expires} UTC"
+    if target == owner["id"]:
+        raise ValueError("Владелец не может заблокировать свой аккаунт.")
+    database.execute("UPDATE users SET banned = ? WHERE id = ?", (int(action == "ban"), target))
+    if action == "ban":
+        database.execute("UPDATE users SET session_version = session_version + 1 WHERE id = ?", (target,))
+        database.execute("UPDATE launcher_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ?", (target,))
+        database.execute("DELETE FROM launcher_device_requests WHERE approved_user_id = ?", (target,))
+    return target, account["username"]
 
 
 def pally_api(method, path, values=None):
@@ -534,7 +669,7 @@ def launcher_user():
             FROM launcher_tokens AS t
             JOIN users AS u ON u.id = t.user_id
             WHERE t.token_hash = ? AND t.revoked_at IS NULL
-              AND t.expires_at > CURRENT_TIMESTAMP
+              AND t.expires_at > CURRENT_TIMESTAMP AND u.banned = 0
         """, (token_hash,)).fetchone()
 
 
@@ -646,6 +781,9 @@ def launcher_device_poll():
             return jsonify({"error": "Код уже использован."}), 410
         if pending["approved_user_id"] is None:
             return jsonify({"status": "pending"}), 202
+        if not database.execute("SELECT 1 FROM users WHERE id = ? AND banned = 0",
+                                (pending["approved_user_id"],)).fetchone():
+            abort(403)
         token = secrets.token_urlsafe(32)
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires_at = (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
@@ -686,10 +824,12 @@ def mod_login():
             return jsonify(error="Слишком много попыток. Попробуйте позже."), 429
         attempt = database.execute("INSERT INTO mod_login_attempts (ip, email) VALUES (?, ?)", (ip, email)).lastrowid
         user = database.execute(
-            "SELECT id, password_hash, email_confirmed FROM users WHERE email = ?", (email,)
+            "SELECT id, password_hash, email_confirmed, banned FROM users WHERE email = ?", (email,)
         ).fetchone()
     if user is None or not check_password_hash(user["password_hash"], password):
         return jsonify(error="Неверная почта или пароль."), 401
+    if user["banned"]:
+        return jsonify(error="Аккаунт заблокирован."), 403
     if user["email_confirmed"] == 0:
         return jsonify(error="Подтвердите почту на сайте CatVisuals."), 403
     token = secrets.token_urlsafe(32)
@@ -919,9 +1059,12 @@ def login():
         password = request.form.get("password", "")
         with get_database() as database:
             user = database.execute(
-                "SELECT id, username, password_hash, email_confirmed FROM users WHERE email = ?", (email,)
+                "SELECT id, username, password_hash, email_confirmed, banned, session_version FROM users WHERE email = ?", (email,)
             ).fetchone()
         if user and check_password_hash(user["password_hash"], password):
+            if user["banned"]:
+                flash("Аккаунт заблокирован.")
+                return redirect(url_for("login"), code=303)
             if user["email_confirmed"] == 0:
                 send_confirmation(user["id"], email)
                 flash("Для входа сначала подтверди почту.")
@@ -930,6 +1073,7 @@ def login():
             session.clear()
             session.permanent = True
             session["user_id"] = user["id"]
+            session["session_version"] = user["session_version"]
             csrf_token()
             flash(f'Добро пожаловать! {user["username"]}')
             return redirect(after_login or url_for("home"))
@@ -1170,22 +1314,30 @@ def redeem_promo():
         return redirect_response
     check_csrf()
     code = request.form.get("code", "").strip().lower()
-    if code != "newcatyear":
-        flash("Промокод не найден.")
-        return redirect(url_for("topup"))
     database = get_database()
     try:
         database.execute("BEGIN IMMEDIATE")
+        promo = database.execute("""
+            SELECT p.*, (SELECT COUNT(*) FROM promo_redemptions WHERE code = p.code) AS used
+            FROM promo_codes p WHERE p.code = ?
+        """, (code,)).fetchone()
+        if promo is None:
+            flash("Промокод не найден.")
+            return redirect(url_for("topup"))
+        if promo["activation_limit"] is not None and promo["used"] >= promo["activation_limit"]:
+            flash("Лимит активаций исчерпан.")
+            return redirect(url_for("topup"))
+        amount = promo["amount_kopeks"]
         database.execute(
             "INSERT INTO promo_redemptions (user_id, code, amount_kopeks) VALUES (?, ?, ?)",
-            (user["id"], code, 15000),
+            (user["id"], code, amount),
         )
         database.execute(
-            "UPDATE users SET balance_kopeks = balance_kopeks + 15000 WHERE id = ?",
-            (user["id"],),
+            "UPDATE users SET balance_kopeks = balance_kopeks + ? WHERE id = ?",
+            (amount, user["id"]),
         )
         database.commit()
-        flash("Промокод активирован: +150 ₽ на баланс.")
+        flash(f"Промокод активирован: +{amount / 100:.2f} ₽ на баланс.")
     except sqlite3.IntegrityError:
         database.rollback()
         flash("Ты уже использовал этот промокод.")
