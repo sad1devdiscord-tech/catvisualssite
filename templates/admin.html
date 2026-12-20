@@ -1,0 +1,110 @@
+{% extends 'account_base.html' %}
+{% block title %}Админ-панель{% endblock %}
+{% macro hidden_fields(target='') %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="operation" value="{{ secrets.token_hex(16) }}">
+  {% if target %}<input type="hidden" name="target" value="{{ target }}">{% endif %}
+{% endmacro %}
+{% block content %}
+<div class="admin-shell">
+  <aside class="admin-sidebar">
+    <strong>Управление</strong>
+    <nav aria-label="Разделы админ-панели">
+      {% for key, (icon, label) in sections.items() %}
+        <a href="{{ url_for('admin_panel', section=key, q=search if key not in ('promos', 'payments', 'logs') else '') }}"{% if key == section %} aria-current="page"{% endif %}>
+          <span aria-hidden="true">{{ icon }}</span>{{ label }}
+        </a>
+      {% endfor %}
+    </nav>
+  </aside>
+  <section class="admin-content">
+    <header class="page-heading"><h1>{{ sections[section][1] }}</h1></header>
+    {% if section == 'promos' %}
+      <form class="admin-controls" action="{{ url_for('admin_action') }}" method="post">
+        {{ hidden_fields() }}
+        <label>Промокод<input name="code" required minlength="3" maxlength="48"></label>
+        <label>Бонус, ₽<input name="amount" required inputmode="decimal"></label>
+        <label>Лимит активаций<input name="limit" type="number" min="1" max="1000000" required></label>
+        <button class="primary-button" name="action" value="promo">Создать</button>
+      </form>
+    {% elif section not in ('payments', 'logs') %}
+      <form class="admin-controls" method="get" action="{{ url_for('admin_panel') }}">
+        <input type="hidden" name="section" value="{{ section }}">
+        <label>Ник или UID<input type="search" name="q" value="{{ search }}" maxlength="100"></label>
+        <button class="primary-button" type="submit">Найти</button>
+      </form>
+    {% endif %}
+
+    <div class="admin-table-wrap">
+      <table class="admin-table">
+        {% if section == 'promos' %}
+          <thead><tr><th>Код</th><th>Бонус</th><th>Активации</th><th>Действие</th></tr></thead>
+          <tbody>{% for row in rows %}
+            <tr><td>{{ row.code }}</td><td>{{ '%.2f'|format(row.amount_kopeks / 100) }} ₽</td><td>{{ row.used }} / {{ row.activation_limit if row.activation_limit is not none else '∞' }}</td>
+            <td><form action="{{ url_for('admin_action') }}" method="post" onsubmit="return confirm('Удалить промокод ' + this.elements.code.value + '? Начисленные бонусы сохранятся.')">
+              {{ hidden_fields() }}
+              <input type="hidden" name="code" value="{{ row.code }}">
+              <button class="secondary-button" name="action" value="delete_promo">Удалить</button>
+            </form></td></tr>
+          {% else %}<tr><td colspan="4">Промокодов пока нет.</td></tr>{% endfor %}</tbody>
+        {% elif section == 'payments' %}
+          <thead><tr><th>Заказ</th><th>UID</th><th>Тип</th><th>Сумма</th><th>Статус</th><th>Дата, UTC</th></tr></thead>
+          <tbody>{% for row in rows %}
+            <tr><td>{{ row.id }}</td><td>{{ row.user_id }}</td><td>{{ row.kind }}</td><td>{{ '%.2f'|format(row.amount_kopeks / 100) }} {{ row.currency }}</td><td><span class="admin-status">{{ row.status }}</span></td><td><div>{{ row.created_at }}</div>{% if row.paid_at %}<small>Оплата {{ row.paid_at }}</small>{% endif %}</td></tr>
+          {% else %}<tr><td colspan="6">Платежей пока нет.</td></tr>{% endfor %}</tbody>
+        {% elif section == 'logs' %}
+          {% set labels = {'credit':'Начисление', 'debit':'Списание', 'grant':'Выдача подписки', 'ban':'Блокировка', 'unban':'Разблокировка', 'promo':'Создание промокода', 'delete_promo':'Удаление промокода', 'revoke':'Снятие подписки'} %}
+          <thead><tr><th>Время, UTC</th><th>Owner UID</th><th>UID аккаунта</th><th>Действие</th><th>Детали</th></tr></thead>
+          <tbody>{% for row in rows %}
+            <tr><td>{{ row.created_at }}</td><td>{{ row.actor_id }}</td><td>{{ row.target_id or '—' }}</td><td>{{ labels.get(row.action, row.action) }}</td><td>{{ row.detail }}</td></tr>
+          {% else %}<tr><td colspan="5">Действий пока нет.</td></tr>{% endfor %}</tbody>
+        {% else %}
+          <thead><tr><th>Аккаунт</th><th>Баланс</th><th>Подписка</th><th>Статус</th>{% if section != 'accounts' %}<th>Действие</th>{% endif %}</tr></thead>
+          <tbody>{% for row in rows %}
+            <tr>
+              <td><strong>{{ row.username }}</strong><br><small>UID {{ row.id }}</small></td>
+              <td>{{ '%.2f'|format(row.balance_kopeks / 100) }} ₽</td>
+              <td>{{ 'Навсегда' if row.lifetime else 'До ' ~ row.expires[:10] if row.expires > now else 'Не активна' }}</td>
+              <td><span class="admin-status{% if row.banned %} admin-blocked{% endif %}">{{ 'Заблокирован' if row.banned else 'Открыт' }}</span></td>
+              {% if section != 'accounts' %}
+              <td>
+                <form class="admin-controls admin-row-action" action="{{ url_for('admin_action') }}" method="post">
+                  {{ hidden_fields(row.id) }}
+                  {% if section == 'balances' %}
+                    <input name="amount" required inputmode="decimal" placeholder="Сумма, ₽" aria-label="Сумма в рублях">
+                    <button class="primary-button" name="action" value="credit">Начислить</button>
+                    <button class="secondary-button" name="action" value="debit">Списать</button>
+                  {% elif section == 'subscriptions' %}
+                    {% if not row.lifetime %}
+                    <select name="plan" aria-label="Срок подписки">
+                      <option value="month">Месяц</option><option value="quarter">Три месяца</option><option value="lifetime">Навсегда</option>
+                    </select>
+                    <button class="primary-button" name="action" value="grant">Выдать</button>
+                    {% endif %}
+                    {% if row.lifetime or row.expires > now %}
+                    <button class="secondary-button" name="action" value="revoke" onclick="return confirm('Снять подписку у UID {{ row.id }}? Доступ к клиенту прекратится. Деньги не возвращаются.')">Снять подписку</button>
+                    {% endif %}
+                  {% elif section == 'blocks' and row.id != user.id %}
+                    <button class="secondary-button" name="action" value="{{ 'unban' if row.banned else 'ban' }}">{{ 'Разблокировать' if row.banned else 'Заблокировать' }}</button>
+                  {% else %}
+                    <small>{{ 'Бессрочная подписка' if section == 'subscriptions' else 'Владелец' }}</small>
+                  {% endif %}
+                </form>
+              </td>
+              {% endif %}
+            </tr>
+          {% else %}<tr><td colspan="{{ 4 if section == 'accounts' else 5 }}">Аккаунты не найдены.</td></tr>{% endfor %}</tbody>
+        {% endif %}
+      </table>
+    </div>
+
+    {% if page > 1 or has_next %}
+      <nav class="admin-pagination" aria-label="Страницы">
+        {% if page > 1 %}<a class="secondary-button" href="{{ url_for('admin_panel', section=section, q=search, page=page-1) }}">Назад</a>{% endif %}
+        <span>Страница {{ page }}</span>
+        {% if has_next %}<a class="secondary-button" href="{{ url_for('admin_panel', section=section, q=search, page=page+1) }}">Дальше</a>{% endif %}
+      </nav>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

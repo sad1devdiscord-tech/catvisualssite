@@ -1,0 +1,47 @@
+{% extends 'account_base.html' %}
+{% block title %}Мой аккаунт{% endblock %}
+{% block content %}
+  <div class="page-heading"><span class="eyebrow">Личный кабинет</span><h1>Мой профиль</h1></div>
+  <div class="dashboard-grid">
+    <section class="profile-panel">
+      <div class="profile-header">
+        <div class="avatar" aria-hidden="true"><img src="{{ url_for('profile_avatar') if user.has_avatar else '/assets/images/cat.svg' }}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block"><span class="online-dot"></span></div>
+        <div class="profile-identity">
+          <h2>{{ user['username'] }}</h2>
+          <p class="status"><span class="online-dot"></span> В сети</p>
+          <p class="description">{{ user['description'] or 'Добавь описание профиля в настройках' }}</p>
+        </div>
+      </div>
+      <div class="profile-details">
+        <div><span>UID</span><strong>{{ user['id'] }}</strong></div>
+        <div><span>Почта</span><strong>{{ user['email'] }}</strong></div>
+        <div><span>Аккаунт создан</span><strong>{{ user['created_at'][:10] }}</strong></div>
+      </div>
+      <a class="secondary-button" href="{{ url_for('edit_profile') }}">✎ Редактировать профиль</a>
+      <div class="client-download">
+        <div><strong>Игровой клиент</strong><p>{% if user['has_client_access'] %}Играйте на здоровье!{% else %}Скачивание откроется после оплаты любого плана.{% endif %}</p></div>
+        {% if user['has_client_access'] %}
+          <a class="primary-button" href="{{ url_for('download_client') }}">↓ Скачать клиент</a>
+        {% else %}
+          <span class="secondary-button download-disabled" aria-disabled="true">🔒 Скачать клиент</span>
+        {% endif %}
+      </div>
+      <p><a class="back-link" href="{{ fabric_api_url }}">Скачать Fabric API для Minecraft 1.21.4 ↗</a></p>
+    </section>
+
+    <aside class="account-side">
+      <section class="balance-panel">
+        <span class="eyebrow">Баланс аккаунта</span>
+        <div class="balance">{{ user['balance_kopeks'] // 100 }}<span>,{{ '%02d' % (user['balance_kopeks'] % 100) }} ₽</span></div>
+        <p>Используй баланс для покупок в магазине.</p>
+        <a class="primary-button" href="{{ url_for('topup') }}">＋ Пополнить баланс</a>
+      </section>
+      <section class="small-panel"><h3>Уведомления</h3><p>{% if unread_count %}Новых: {{ unread_count }}{% else %}Новых уведомлений пока нет.{% endif %}</p><a class="secondary-button" href="{{ url_for('notifications') }}">Открыть</a></section>
+      <section class="small-panel friends-panel">
+        <div><h3>Друзья</h3><p>Список друзей и заявки.</p></div>
+        <a class="secondary-button" href="{{ url_for('friends') }}">Открыть друзей</a>
+      </section>
+    </aside>
+  </div>
+  <a class="logout-link" href="{{ url_for('logout') }}">Выйти из аккаунта</a>
+{% endblock %}
