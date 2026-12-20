@@ -1,12 +1,12 @@
 :root {
-  --cv-background: #101115;
-  --cv-panel: #18191f;
-  --cv-raised: #202129;
-  --cv-line: #30313b;
-  --cv-text: #eeedf3;
-  --cv-muted: #aaa9b8;
-  --cv-accent: #b4a0ff;
-  --cv-primary: #6745cf;
+  --cv-background: #141211;
+  --cv-panel: #1e1b19;
+  --cv-raised: #282421;
+  --cv-line: #3a3631;
+  --cv-text: #f2f0ee;
+  --cv-muted: #b6b1ab;
+  --cv-accent: #f5d2aa;
+  --cv-primary: #c08e54;
 }
 
 html {
@@ -20,12 +20,13 @@ html body.account-page {
   color: var(--cv-text);
   font-family: Inter, system-ui, sans-serif;
   background:
-    linear-gradient(36deg, transparent 79%, #10090655 80%, #130b0788 86%, #130b07bb 87%),
-    radial-gradient(ellipse 111% 128% at 15% -34%,
-      #4a2c1e 24%, #2d1b13 79%, #352015 87%,
-      #784628 87.6%, #60371f 88.4%, #382014 94%,
-      #9c5d34 94.7%, #6f4126 95.5%, #26160f 100%) center / cover no-repeat fixed,
-    #26160f;
+    radial-gradient(ellipse at 82% 3%, #a9643b44, transparent 53%),
+    radial-gradient(ellipse 111% 89% at 25% 7%,
+      transparent 66%, #ca865744 68%, #7b472b66 70%, #25150f55 79%,
+      #b9754644 81%, transparent 85%),
+    radial-gradient(ellipse at 7% 96%, #98592e55, transparent 48%),
+    linear-gradient(147deg, #281810, #44291c 52%, #1a100c);
+  background-attachment: fixed;
 }
 
 html:has(body.account-page) { color-scheme: dark; }
@@ -36,7 +37,7 @@ html:has(body.account-page) { color-scheme: dark; }
 }
 
 body :is(.navbar, .topbar) {
-  background: #17181e;
+  background: #1d1a18;
   border: 1px solid var(--cv-line);
   border-radius: 12px;
   box-shadow: 0 8px 24px #0004;
@@ -56,11 +57,11 @@ body :is(.profile-panel, .balance-panel, .small-panel, .form-panel, .card, .topb
 }
 
 body .card:hover {
-  border-color: #514969;
+  border-color: #655a4d;
 }
 
 body #plans .plan-card-featured {
-  border-color: #746099;
+  border-color: #937f66;
   background: var(--cv-panel);
 }
 
@@ -68,14 +69,14 @@ body :is(.button.primary, .primary-button),
 body #plans .plan-button {
   background: var(--cv-primary);
   color: #fff;
-  border: 1px solid #9f80ff55;
+  border: 1px solid #f1c38e55;
   border-radius: 8px;
   box-shadow: inset 0 1px #ffffff22;
 }
 
 body :is(.button.primary, .primary-button):hover,
 body #plans .plan-button:hover {
-  background: #7552db;
+  background: #cc9b61;
   box-shadow: inset 0 1px #ffffff22;
   transform: none;
 }
@@ -259,13 +260,13 @@ body .footer-legal a:hover { color: var(--cv-accent); }
   display: grid;
   grid-template-columns: 196px minmax(0, 1fr);
   gap: 20px;
-  color: #e6edff;
+  color: #fcf2e9;
 }
 
 .admin-shell :is(.admin-sidebar, .admin-content) {
-  border: 1px solid #273851;
+  border: 1px solid #4c3b2c;
   border-radius: 16px;
-  background: linear-gradient(155deg, #16243c, #101a2d 62%);
+  background: linear-gradient(155deg, #38281a, #2a1e13 62%);
   padding: clamp(14px, 2.4vw, 24px);
 }
 
@@ -279,30 +280,30 @@ body .footer-legal a:hover { color: var(--cv-accent); }
   padding: 10px;
   min-height: 42px;
   border-radius: 9px;
-  color: #b7c8e5;
+  color: #e0cdbc;
   transition: background-color 180ms ease, color 180ms ease;
 }
-.admin-sidebar a span { width: 18px; text-align: center; color: #90b4ff; }
-.admin-sidebar a:is(:hover, [aria-current]) { background: #23395e; color: #fff; }
+.admin-sidebar a span { width: 18px; text-align: center; color: #f3c59c; }
+.admin-sidebar a:is(:hover, [aria-current]) { background: #583f29; color: #fff; }
 .admin-content .page-heading { margin-bottom: 14px; }
 .admin-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.admin-controls label { display: grid; gap: 6px; color: #bac9e3; }
+.admin-controls label { display: grid; gap: 6px; color: #decebf; }
 .admin-controls :is(input, select) {
   width: 100%;
   min-width: 90px;
   padding: 9px;
   min-height: 38px;
-  border: 1px solid #344964;
+  border: 1px solid #5f4b39;
   border-radius: 8px;
-  background: #0e192c;
-  color: #e6edff;
+  background: #291c11;
+  color: #fcf2e9;
 }
 .admin-row-action > :is(input:not([type="hidden"]), select) { width: auto; max-width: 140px; }
 .admin-content .admin-table { font-size: .9rem; }
-.admin-content .admin-table :is(th, td) { border-color: #293a55; }
-.admin-content small { color: #a7b9d6; }
-.admin-status { display: inline-block; border-radius: 8px; padding: 4px 8px; background: #1d3451; color: #c4deff; }
-.admin-blocked { background: #3a2439; color: #f9bad3; }
+.admin-content .admin-table :is(th, td) { border-color: #503e2e; }
+.admin-content small { color: #d1bdac; }
+.admin-status { display: inline-block; border-radius: 8px; padding: 4px 8px; background: #4b3523; color: #f9e0ca; }
+.admin-blocked { background: #383126; color: #f9bad3; }
 @media (max-width: 700px) {
   .admin-shell { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .admin-sidebar nav { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); }
@@ -315,3 +316,61 @@ body .footer-legal a:hover { color: var(--cv-accent); }
 .community-sell summary { cursor: pointer; font-weight: 650; }
 .community-sell form { max-width: 520px; padding-top: 6px; }
 .community-sell .primary-button { margin-top: 10px; }
+
+/* The landing page's legacy stylesheet adds a separate floating glow. */
+body:has(#click-gui)::before,
+body:has(#click-gui)::after {
+  content: none;
+}
+
+body :is(.navbar, .topbar, .card, .click-gui, .profile-panel, .small-panel,
+  .balance-panel, .form-panel, .launcher-verify-card, .admin-sidebar, .admin-content),
+body #plans .plan-card,
+body #faq details {
+  background: linear-gradient(155deg, #76534077, #42291de6 45%, #251711eb);
+  border-color: #e8bb9660;
+  box-shadow: inset 0 1px #ffdfbc35, inset 0 -1px #170e0a88, 0 12px 30px #130a0855;
+  backdrop-filter: blur(15px) saturate(115%);
+}
+
+body .hero-visual .click-gui {
+  box-shadow: inset 0 1px #ffdfbc35, 0 18px 45px #130a0866;
+}
+
+body :is(.gui-brand img, .navbar img) { filter: none; }
+body :is(.gui-category, .gui-module, .gui-user, .gui-search, .gui-icon-button,
+  .card-art, .badge, .auth-button, .button.secondary, .secondary-button) {
+  color: #ead4c0;
+  background: #422b21c9;
+  border-color: #d3a27e4d;
+  box-shadow: none;
+}
+
+body :is(.gui-category.active, .gui-category:hover, .gui-module:hover,
+  .gui-icon-button:hover, .gui-settings-button:hover, .gui-settings-button[aria-expanded="true"]) {
+  color: #fff1de;
+  background: #85563a69;
+  border-color: #e9af827a;
+}
+
+body :is(.gui-category.active::before, .gui-status-dot, .gui-switch[aria-checked="true"]) {
+  background: #dc9a66;
+  box-shadow: none;
+}
+
+body :is(.gui-module-name, .gui-search input, .gui-hint, .gui-topbar span,
+  .gui-settings-button, .gui-bottom, .gui-user span, .gui-search input::placeholder) {
+  color: #d8bda7;
+}
+
+body .gui-search:focus-within { border-color: #d99a68; box-shadow: 0 0 0 3px #d99a6829; }
+body .gui-list { scrollbar-color: #ac7852 #3c281c; }
+body .card-art { color: #dfab80; }
+body :is(.button.primary, .primary-button, .auth-register),
+body #plans .plan-button {
+  background: linear-gradient(150deg, #a2623e, #824928);
+  border-color: #dfad82a0;
+  box-shadow: inset 0 1px #ffddba42, 0 4px 12px #1a0e0844;
+}
+body :is(.button.primary, .primary-button, .auth-register):hover,
+body #plans .plan-button:hover { background: linear-gradient(150deg, #ad6d47, #945632); }
