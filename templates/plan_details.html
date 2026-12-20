@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ plan.name }} — Cat Visuals</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
+  <link rel="icon" type="image/svg+xml" href="/assets/images/cat.svg">
+  <link rel="stylesheet" href="/visual.css?v=copper3">
+  <link rel="stylesheet" href="/motion.css?v=glass4">
+  <script defer src="/motion.js?v=glass4"></script>
+  <link rel="stylesheet" href="/site-bar.css?v=1">
+  <script defer src="/site-bar.js?v=1"></script>
+</head>
+<body>
+  {% include 'site_bar.html' %}
+
+  <main class="account-container plan-details-page">
+    <a class="back-link" href="/#plans">← Вернуться к планам</a>
+    <div class="page-heading"><span class="eyebrow">Выбранный план</span><h1>{{ plan.name }}</h1></div>
+    {% with messages = get_flashed_messages() %}
+      {% if messages %}<div class="messages" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+    {% endwith %}
+    <section class="form-panel plan-details-card">
+      <div class="plan-details-price"><s>{{ plan.old_price }} ₽</s><strong>{{ plan.price }} ₽</strong></div>
+      <ul class="plan-details-list">
+        <li>Доступен весь клиент</li>
+        <li>Поддержка автообновлений</li>
+        <li>{{ plan.support }}</li>
+      </ul>
+      {% if user %}
+        <p>Баланс: {{ '%.2f' | format(user['balance_kopeks'] / 100) | replace('.', ',') }} ₽</p>
+        {% if user['balance_kopeks'] < plan.price * 100 %}
+          <a class="primary-button" href="{{ url_for('topup') }}">Пополнить баланс</a>
+        {% else %}
+        <form method="post" action="{{ url_for('pay_for_plan', plan_slug=request.view_args['plan_slug']) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="purchase_id" value="{{ purchase_id }}">
+          <button class="primary-button" type="submit">Оплатить с баланса · {{ plan.price }} ₽</button>
+        </form>
+        {% endif %}
+      {% else %}
+        <p class="muted">Для покупки сначала войди в аккаунт.</p>
+        <a class="primary-button" href="{{ url_for('login') }}">Войти в аккаунт</a>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

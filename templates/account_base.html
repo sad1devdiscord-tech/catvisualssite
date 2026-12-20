@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}Личный кабинет{% endblock %} — Cat Visuals</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
+  <link rel="icon" type="image/svg+xml" href="/assets/images/cat.svg">
+  <link rel="stylesheet" href="/visual.css?v=copper3">
+  <link rel="stylesheet" href="/motion.css?v=glass4">
+  <script defer src="/motion.js?v=glass4"></script>
+  <link rel="stylesheet" href="/site-bar.css?v=1">
+  <script defer src="/site-bar.js?v=1"></script>
+</head>
+<body class="account-page">
+  {% include 'site_bar.html' %}
+
+  <main class="account-container">
+    {% with messages = get_flashed_messages() %}
+      {% if messages %}<div class="messages" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>{% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
