@@ -31,7 +31,7 @@
 {% for slug,name,price,fresh in items %}
 <article class="small-panel">
 {% if fresh %}<strong class="new">НОВИНКА</strong>{% endif %}
-<img class="model-preview" src="{{ url_for('static', filename='cosmetics/' ~ slug ~ '.png') }}" alt="{{ name }}" loading="lazy">
+<img class="model-preview" src="{{ url_for('static', filename='cosmetics/' ~ slug ~ '.png') }}" alt="{{ name }}" width="512" height="512" decoding="async" loading="lazy">
 <div class="item-line"><strong>{{ name }}</strong><span>{{ price }} ₽</span></div>
 {% if slug in owned %}<span class="collected">✓ В коллекции</span>
 {% elif user.balance_kopeks < price * 100 %}<a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a>
@@ -52,7 +52,7 @@
   document.querySelectorAll('[data-buy]').forEach(button=>button.onclick=()=>{
     const {name,price,buy}=button.dataset;
     box.querySelector('form').action=buy;
-    box.querySelector('p').textContent='Купить «'+name+'» за '+price+' ₽ с баланса? Предмет сохранится в аккаунте. В игре он пока недоступен.';
+    box.querySelector('p').textContent='Купить «'+name+'» за '+price+' ₽ с баланса? Предмет сохранится в аккаунте. В новой версии мода нажмите «Обновить» в разделе «Косметика».';
     box.showModal();
   });
 })();
