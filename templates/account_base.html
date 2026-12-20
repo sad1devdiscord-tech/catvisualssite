@@ -6,10 +6,10 @@
   <title>{% block title %}Личный кабинет{% endblock %} — Cat Visuals</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='account.css') }}">
   <link rel="icon" type="image/svg+xml" href="/assets/images/cat.svg">
-  <link rel="stylesheet" href="/visual.css">
+  <link rel="stylesheet" href="/visual.css?v=account-bg">
   <link rel="stylesheet" href="/motion.css">
 </head>
-<body>
+<body class="account-page">
   <header class="topbar">
     <a class="brand" href="/"><span>Cat Visuals</span></a>
     <nav class="topnav" aria-label="Основное меню">

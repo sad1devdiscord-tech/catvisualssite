@@ -239,3 +239,14 @@ body .footer-legal a:hover { color: var(--cv-accent); }
   #click-gui .gui-settings label { flex-wrap: wrap; }
   #click-gui .gui-settings input[type="range"] { max-width: 100%; }
 }
+
+/* Paint the root canvas as well as the account page, including below short pages. */
+html:has(body.account-page) {
+  color-scheme: dark;
+  background-color: #101115;
+}
+
+html body.account-page {
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 50% 0%, #21192f 0%, transparent 42rem), #101115;
+}
