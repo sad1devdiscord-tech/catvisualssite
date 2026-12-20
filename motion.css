@@ -1,0 +1,47 @@
+@keyframes cv-arrive {
+  from { opacity: 0; translate: 0 9px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes cv-unfold {
+  from { opacity: 0; translate: 0 -4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.hero > h1, .hero-description, .hero-visual, .page-heading,
+      .account-container > section, .dashboard-grid > .profile-panel,
+      .account-side > section, .topup-grid > section, .admin-metrics,
+      .community-options, .legal-page main) {
+    animation: cv-arrive 420ms cubic-bezier(.22, 1, .36, 1) backwards;
+  }
+
+  :is(.hero-description, .account-container > section, .dashboard-grid > .profile-panel) {
+    animation-delay: 45ms;
+  }
+
+  :is(.hero-visual, .account-side > section:nth-child(2)) { animation-delay: 90ms; }
+  .account-side > section:nth-child(3) { animation-delay: 135ms; }
+
+  :is(.notification-menu[open] > .notification-tray, #faq details[open] > p,
+      .gui-settings:not([hidden])) {
+    animation: cv-unfold 210ms cubic-bezier(.22, 1, .36, 1) backwards;
+  }
+
+  :is(.button, .auth-button, .primary-button, .secondary-button, .plan-button,
+      .gui-category, .gui-settings-button, .gui-icon-button) {
+    transition: translate 180ms ease, background-color 180ms ease,
+      border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  @media (hover: hover) {
+    :is(.button, .auth-button, .primary-button, .secondary-button, .plan-button):hover {
+      translate: 0 -2px;
+    }
+  }
+
+  :is(.button, .auth-button, .primary-button, .secondary-button, .plan-button,
+      .gui-category, .gui-settings-button, .gui-icon-button):active {
+    translate: 0 1px;
+  }
+}
