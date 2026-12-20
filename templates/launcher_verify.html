@@ -9,12 +9,11 @@
   <link rel="stylesheet" href="/visual.css?v=copper3">
   <link rel="stylesheet" href="/motion.css?v=glass4">
   <script defer src="/motion.js?v=glass4"></script>
+  <link rel="stylesheet" href="/site-bar.css?v=1">
+  <script defer src="/site-bar.js?v=1"></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="/"><span>Cat Visuals</span></a>
-    <a class="top-profile" href="{{ url_for('home') }}">Мой аккаунт</a>
-  </header>
+  {% include 'site_bar.html' %}
 
   <main class="account-container launcher-verify-page">
     <section class="form-panel launcher-verify-card">

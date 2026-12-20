@@ -9,42 +9,11 @@
   <link rel="stylesheet" href="/visual.css?v=copper3">
   <link rel="stylesheet" href="/motion.css?v=glass4">
   <script defer src="/motion.js?v=glass4"></script>
+  <link rel="stylesheet" href="/site-bar.css?v=1">
+  <script defer src="/site-bar.js?v=1"></script>
 </head>
 <body class="account-page">
-  <header class="topbar">
-    <a class="brand" href="/"><span>Cat Visuals</span></a>
-    <nav class="topnav" aria-label="Основное меню">
-      <a href="/">Главная</a>
-      <a href="{{ url_for('friends') }}">Друзья</a>
-      <a href="{{ url_for('community') }}">Сообщество</a>
-      <a class="{% if request.endpoint == 'home' %}selected{% endif %}" href="{{ url_for('home') }}">Мой аккаунт</a>
-      <a href="/#plans">Магазин</a>
-      {% if is_owner(user) %}
-        <a href="{{ url_for('admin_panel') }}"{% if request.endpoint == 'admin_panel' %} class="selected" aria-current="page"{% endif %}>Админ-панель</a>
-      {% endif %}
-    </nav>
-    <div class="top-actions">
-      <details class="notification-menu">
-      <summary class="secondary-button" aria-label="Уведомления{% if unread_count %}, новых: {{ unread_count }}{% endif %}">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>
-        </svg>{% if unread_count %}<span class="eyebrow">{{ unread_count }}</span>{% endif %}
-      </summary>
-        <div class="notification-tray">
-          <strong>Уведомления</strong>
-          {% include 'incoming_notifications.html' %}
-          {% for item in notification_preview %}
-            <a class="notification-item" href="{{ url_for(item.destination) }}">{{ item.message }}</a>
-          {% else %}
-            {% if not incoming_requests %}<p>Уведомлений пока нет.</p>{% endif %}
-          {% endfor %}
-          <a class="back-link" href="{{ url_for('notifications') }}">Все уведомления →</a>
-        </div>
-      </details>
-
-      <a class="top-profile" href="{{ url_for('home') }}"><span class="mini-avatar"><img src="{{ url_for('profile_avatar') }}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block"></span>{{ user['username'] }}</a>
-    </div>
-  </header>
+  {% include 'site_bar.html' %}
 
   <main class="account-container">
     {% with messages = get_flashed_messages() %}

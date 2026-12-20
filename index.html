@@ -129,36 +129,27 @@
   <link rel="stylesheet" href="/visual.css?v=copper3">
   <link rel="stylesheet" href="/motion.css?v=glass4">
   <script defer src="/motion.js?v=glass4"></script>
+  <link rel="stylesheet" href="/site-bar.css?v=1">
+  <script defer src="/site-bar.js?v=1"></script>
 </head>
 <body>
-  <header class="navbar container">
-  <a class="logo" href="#top" aria-label="Cat Visuals — на главную">
-    <span class="badge">
-  <img src="assets/images/cat.svg" alt="" width="18" height="18">
-  Cat Visuals
-</span>
+  <header data-static class="cvbar" aria-label="Навигация по сайту">
+  <a class="cvbrand" href="/" aria-label="Cat Visuals — на главную">
+    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="#ffca91"><path d="M3 10 2 3Q2 1 4 2L9 5Q12 4 15 5L20 2Q22 1 22 3L21 10C27 25 -3 25 3 10Z"/></svg>Cat Visuals
   </a>
-
-  <button
-    class="menu-button"
-    id="menu-button"
-    aria-label="Открыть меню"
-    aria-controls="menu"
-    aria-expanded="false"
-  >☰</button>
-
-  <nav id="menu" aria-label="Основное меню">
-    <a href="#features">Возможности</a>
-    <a href="#plans">Планы</a>
-    <a href="#faq">FAQ</a>
+  <nav class="cvlinks" aria-label="Основное меню">
+    <a href="/#features">Возможности</a>
+    <a href="/#plans">Планы</a>
+    <a href="/#faq">FAQ</a>
     <a href="/cgi-bin/auth.cgi/community">Сообщество</a>
   </nav>
+  <div class="cvactions">
+      <a href="/cgi-bin/auth.cgi/login">Войти</a>
+      <a class="cvsignup" href="/cgi-bin/auth.cgi/register">Регистрация</a>
 
-  <div class="auth-buttons">
-    <a class="auth-button auth-login" href="/cgi-bin/auth.cgi/login">Войти</a>
-    <a class="auth-button auth-register" href="/cgi-bin/auth.cgi/register">Регистрация</a>
   </div>
 </header>
+
 
   <main id="top">
     <section class="hero container">
@@ -470,21 +461,6 @@
 
 <script src="script.js"></script>
 <script src="/preview.js?v=5"></script>
-<script>
-  fetch('/cgi-bin/auth.cgi/api/session', {credentials: 'same-origin', cache: 'no-store'})
-    .then(response => response.ok ? response.json() : null)
-    .then(data => {
-      if (!data || !data.authenticated) return;
-      const buttons = document.querySelector('.auth-buttons');
-      if (!buttons) return;
-      buttons.replaceChildren();
-      const account = document.createElement('a');
-      account.className = 'auth-button auth-login';
-      account.href = data.account_url;
-      account.textContent = 'Мой аккаунт · ' + data.username;
-      buttons.appendChild(account);
-    })
-    .catch(() => {});
-</script>
+
 </body>
 </html>

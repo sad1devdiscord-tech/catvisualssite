@@ -919,6 +919,14 @@ def launcher_logout():
     return jsonify({"ok": True})
 
 
+@app.get("/api/site-bar")
+def site_bar():
+    return render_template("site_bar.html", user=current_user()), 200, {
+        "Cache-Control": "private, no-store",
+        "Vary": "Cookie",
+    }
+
+
 @app.get("/api/session")
 def session_status():
     user = current_user()
@@ -1050,7 +1058,7 @@ def confirm_email(token):
         flash("Ссылка недействительна или устарела. Войди, чтобы получить новую.")
         return redirect(url_for("login"))
     if request.method == "GET":
-        return render_template("confirm_email.html"), 200, {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+        return render_template("confirm_email.html", user=current_user()), 200, {"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
     check_csrf()
     with get_database() as database:
         confirmed = database.execute("UPDATE users SET email_confirmed = 1 WHERE id = ? AND email = ? AND email_confirmed = 0",
@@ -1088,7 +1096,7 @@ def register():
                 return redirect(url_for("login"))
             except sqlite3.IntegrityError:
                 flash("Такой ник или адрес почты уже используется.")
-    return render_template("auth_screen.html", mode="register")
+    return render_template("auth_screen.html", user=current_user(), mode="register")
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -1117,13 +1125,13 @@ def login():
             flash(f'Добро пожаловать! {user["username"]}')
             return redirect(after_login or url_for("home"))
         flash("Неверная почта или пароль.")
-    return render_template("auth_screen.html", mode="login")
+    return render_template("auth_screen.html", user=current_user(), mode="login")
 
 
 @app.get("/logout")
 def logout():
     session.clear()
-    return render_template("auth_screen.html", mode="logout")
+    return render_template("auth_screen.html", user=current_user(), mode="logout")
 
 
 @app.route("/profile/edit", methods=["GET", "POST"])

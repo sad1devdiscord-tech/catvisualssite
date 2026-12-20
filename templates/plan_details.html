@@ -9,17 +9,11 @@
   <link rel="stylesheet" href="/visual.css?v=copper3">
   <link rel="stylesheet" href="/motion.css?v=glass4">
   <script defer src="/motion.js?v=glass4"></script>
+  <link rel="stylesheet" href="/site-bar.css?v=1">
+  <script defer src="/site-bar.js?v=1"></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="/"><span>Cat Visuals</span></a>
-    <nav class="topnav" aria-label="Основное меню">
-      <a href="/">Главная</a>
-      <a href="/#plans" class="selected">Планы</a>
-      {% if user %}<a href="{{ url_for('home') }}">Мой аккаунт</a>{% endif %}
-    </nav>
-    {% if user %}<a class="top-profile" href="{{ url_for('home') }}">{{ user['username'] }}</a>{% else %}<a class="secondary-button" href="{{ url_for('login') }}">Войти</a>{% endif %}
-  </header>
+  {% include 'site_bar.html' %}
 
   <main class="account-container plan-details-page">
     <a class="back-link" href="/#plans">← Вернуться к планам</a>
