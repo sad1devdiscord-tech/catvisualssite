@@ -1,0 +1,60 @@
+{% extends 'account_base.html' %}
+{% block title %}Косметика{% endblock %}
+{% block content %}
+<style>
+.wardrobe-head,.item-line,.wardrobe-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.wardrobe-head h1{margin:0}
+.wardrobe-note{color:#efd3b9;font-size:14px;line-height:1.55}
+.wardrobe h2{margin:34px 0 15px;font-size:21px}
+.wardrobe-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+.wardrobe .small-panel{padding:16px;margin:0;position:relative}
+.wardrobe .model-preview{display:block;width:100%;height:164px;object-fit:contain;padding:8px;margin:0 auto 12px;color:#ffcd97;filter:drop-shadow(0 5px 9px #ff983849);background:radial-gradient(ellipse,#f79e4822,transparent 70%)}
+.wardrobe .new{position:absolute;top:14px;right:14px;color:#ffca91;font-size:11px;letter-spacing:.07em}
+.item-line{font-size:16px;margin-bottom:14px}
+.wardrobe .primary-button,.wardrobe .secondary-button,.collected{width:100%;min-height:44px}
+.collected{display:grid;place-items:center;color:#b1ebc3;background:#92ffb610;border-radius:12px;font-weight:600}
+.wardrobe dialog{background:#321e15;color:#fff4ea;border:1px solid #ffc68b66;border-radius:22px;max-width:min(400px,90vw);padding:25px}
+.wardrobe dialog::backdrop{background:#100905aa;backdrop-filter:blur(7px)}
+.wardrobe dialog p{line-height:1.55;margin:0 0 20px}
+.wardrobe dialog button{flex:1}
+@media(max-width:850px){.wardrobe-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:530px){.wardrobe-grid{grid-template-columns:1fr}.wardrobe .model-preview{height:138px;padding:6px}}
+</style>
+<div class="wardrobe">
+<a class="back-link" href="{{ url_for('community') }}">← Сообщество</a>
+<div class="wardrobe-head page-heading"><h1>Косметика</h1>
+<div class="wardrobe-actions"><strong>{{ user.balance_kopeks // 100 }},{{ '%02d' % (user.balance_kopeks % 100) }} ₽</strong>
+<a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a></div></div>
+<p class="wardrobe-note">В коллекции {{ owned|length }} из {{ groups.values() | map("length") | sum }}. Покупки сохраняются в аккаунте. После покупки откройте в клиенте Настройки → Косметика, нажмите «Обновить» и выберите предмет.</p>
+{% for group, items in groups.items() %}
+<h2>{{ group }}</h2><div class="wardrobe-grid">
+{% for slug,name,price,fresh in items %}
+<article class="small-panel">
+{% if fresh %}<strong class="new">НОВИНКА</strong>{% endif %}
+<img class="model-preview" src="{{ url_for('static', filename='cosmetics/' ~ slug ~ '.png') }}" alt="{{ name }}" width="512" height="512" decoding="async" loading="lazy">
+<div class="item-line"><strong>{{ name }}</strong><span>{{ price }} ₽</span></div>
+{% if slug in owned %}<span class="collected">✓ В коллекции</span>
+{% elif user.balance_kopeks < price * 100 %}<a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a>
+{% else %}<button type="button" class="primary-button" data-buy="{{ url_for('buy_cosmetic', slug=slug) }}" data-name="{{ name }}" data-price="{{ price }}">Купить</button>{% endif %}
+</article>
+{% endfor %}</div>
+{% endfor %}
+<dialog id="purchase" aria-labelledby="purchase-text">
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<p id="purchase-text"></p><div class="wardrobe-actions">
+<button type="button" class="secondary-button" autofocus>Отмена</button>
+<button type="submit" class="primary-button">Купить</button></div></form></dialog>
+</div>
+<script>
+(() => {
+  const box=document.getElementById('purchase');
+  box.querySelector('[type=button]').onclick=()=>box.close();
+  document.querySelectorAll('[data-buy]').forEach(button=>button.onclick=()=>{
+    const {name,price,buy}=button.dataset;
+    box.querySelector('form').action=buy;
+    box.querySelector('p').textContent='Купить «'+name+'» за '+price+' ₽ с баланса? Предмет сохранится в аккаунте. В новой версии мода нажмите «Обновить» в разделе «Косметика».';
+    box.showModal();
+  });
+})();
+</script>
+{% endblock %}
