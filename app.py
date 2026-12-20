@@ -1007,6 +1007,13 @@ def profile_avatar():
 
 
 @app.after_request
+def prevent_account_html_caching(response):
+    if session.get("user_id") and response.mimetype == "text/html":
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.after_request
 def avatar_response_headers(response):
     if request.endpoint == "profile_avatar":
         response.headers["Cache-Control"] = "private, no-store"
