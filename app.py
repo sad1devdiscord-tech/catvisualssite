@@ -1467,7 +1467,7 @@ def sell_community_product(kind):
     name = request.form.get("name", "").strip()
     description = request.form.get("description", "").strip()
     upload = request.files.get("archive")
-    file_format = "cat" if kind == "config" else "zip"
+    file_format = "kot" if kind == "config" else "zip"
     back = url_for("community", kind=kind)
     try:
         amount = parse_ruble_amount()
@@ -1584,11 +1584,11 @@ def download_community_product(slug):
             archive = database.execute("SELECT archive, file_format FROM community_listings WHERE id = ?", (slug,)).fetchone()
             if archive is None:
                 abort(404)
-            is_config = archive["file_format"] == "cat"
+            file_format = archive["file_format"]
             response = send_file(
                 BytesIO(archive["archive"]), as_attachment=True,
-                download_name=slug + (".cat" if is_config else ".zip"),
-                mimetype="application/octet-stream" if is_config else "application/zip",
+                download_name=slug + "." + file_format,
+                mimetype="application/zip" if file_format == "zip" else "application/octet-stream",
             )
         else:
             response = send_from_directory(COMMUNITY_FILES, product["file"], as_attachment=True)

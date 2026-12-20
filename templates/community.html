@@ -21,7 +21,7 @@
     <label class="field-label">Название<input class="text-input" name="name" required minlength="3" maxlength="80"></label>
     <label class="field-label">Описание<textarea class="text-input" name="description" rows="3" required maxlength="500"></textarea></label>
     <label class="field-label">Цена в рублях<input class="text-input" name="amount" required inputmode="decimal" placeholder="Например, 150"></label>
-    <label class="field-label">{{ "Файл .cat" if kind == "config" else "ZIP-архив" }} до 16 МБ<input class="text-input" type="file" name="archive" required accept="{{ ".cat" if kind == "config" else ".zip,application/zip" }}"></label>
+    <label class="field-label">{{ "Файл .kot" if kind == "config" else "ZIP-архив" }} до 16 МБ<input class="text-input" type="file" name="archive" required accept="{{ ".kot" if kind == "config" else ".zip,application/zip" }}"></label>
     {% if kind == 'resourcepack' %}<p>Файл pack.mcmeta должен лежать в корне архива.</p>{% endif %}
     <button class="primary-button">Опубликовать товар</button>
   </form>
