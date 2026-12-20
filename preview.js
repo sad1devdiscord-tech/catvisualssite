@@ -586,9 +586,16 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
     list();
   };
   const still=matchMedia('(prefers-reduced-motion: reduce)');
-  let last=0,raf;
+  let last=0,raf,visible=true;
+  if('IntersectionObserver' in window){
+    new IntersectionObserver(([entry])=>{
+      visible=entry.isIntersecting;
+      if(visible)startPaint();
+      else cancelAnimationFrame(raf);
+    }).observe(host);
+  }
   function paint(now){
-    if(settings.hidden||$('#fitting').hidden||$('.frame').hidden)return;
+    if(!visible||settings.hidden||$('#fitting').hidden||$('.frame').hidden)return;
     raf=requestAnimationFrame(paint);
     if(now-last<45)return;
     last=now;

@@ -4,7 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cat Visuals — играй по своим правилам</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="preload" href="/assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/cgi-bin/auth.cgi/api/site-bar" as="fetch" crossorigin>
+  <link rel="stylesheet" href="style.css?v=local1">
 <style>
   #plans .plans {
     display: grid;
@@ -129,6 +131,7 @@
   <link rel="stylesheet" href="/visual.css?v=copper3">
   <link rel="stylesheet" href="/motion.css?v=glass4">
   <script defer src="/motion.js?v=glass4"></script>
+  <script defer src="/preview.js?v=6"></script>
   <link rel="stylesheet" href="/site-bar.css?v=1">
   <script defer src="/site-bar.js?v=1"></script>
 </head>
@@ -167,72 +170,7 @@
     <div class="hero-visual">
   <div class="gui-hint">Попробуй настройки клиента</div>
 
-  <div class="click-gui" id="click-gui" hidden inert style="display:none">
-    <aside class="gui-sidebar">
-      <div class="gui-brand">
-        <img src="assets/images/cat.svg" alt="" width="27" height="27">
-        <span>CatVisuals</span>
-      </div>
-
-      <nav class="gui-categories" id="gui-categories" aria-label="Категории модулей">
-        <button class="gui-category active" type="button" data-category="Visuals">
-          <span class="gui-dot"></span> Visuals
-        </button>
-        <button class="gui-category" type="button" data-category="Effects">
-          <span class="gui-dot"></span> Effects
-        </button>
-        <button class="gui-category" type="button" data-category="World">
-          <span class="gui-dot"></span> World
-        </button>
-        <button class="gui-category" type="button" data-category="Cosmetics">
-          <span class="gui-dot"></span> Cosmetics
-        </button>
-        <button class="gui-category" type="button" data-category="Utilities">
-          <span class="gui-dot"></span> Utilities
-        </button>
-      </nav>
-
-<div class="gui-user">
-  <strong>Tester</strong>
-  <span>UID 0 · Preview</span>
-</div>
-</aside>
-
-<div class="gui-main">
-  <div class="gui-topbar">
-    <div>
-      <strong id="gui-title">Visuals</strong>
-      <span id="gui-count">6 modules</span>
-    </div>
-
-    <button
-      class="gui-icon-button"
-      id="gui-reset"
-      type="button"
-      title="Сбросить настройки предпросмотра"
-      aria-label="Сбросить настройки предпросмотра"
-    >↺</button>
-  </div>
-
-  <label class="gui-search">
-    <span>⌕</span>
-    <input
-      id="gui-search"
-      type="search"
-      placeholder="Поиск модулей"
-      autocomplete="off"
-    >
-  </label>
-
-  <div class="gui-list" id="gui-list"></div>
-  <p class="gui-empty" id="gui-empty" hidden>Ничего не найдено</p>
-
-  <div class="gui-bottom">
-    <span class="gui-status-dot"></span>
-    Предпросмотр Click GUI
-  </div>
-</div>
-</div>
+  <div id="click-gui" hidden></div>
 </div>
 </section>
 
@@ -459,8 +397,8 @@
     <span>© <span id="year"></span> Cat Visuals</span>
   </footer>
 
-<script src="script.js"></script>
-<script src="/preview.js?v=5"></script>
+<script>document.getElementById("year").textContent=new Date().getFullYear()</script>
+
 
 </body>
 </html>

@@ -45,6 +45,9 @@ def get_database():
 
 def create_tables():
     with get_database() as database:
+        # CGI starts a new process per request. Only take a write lock for migrations.
+        if database.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name='cv_active_plans_v1'").fetchone():
+            return
         database.execute("BEGIN IMMEDIATE")
         database.execute("""
             CREATE TABLE IF NOT EXISTS community_listings (
@@ -93,8 +96,15 @@ def create_tables():
                 activation_limit INTEGER
             )
         """)
-        if not database.execute("SELECT 1 FROM promo_codes WHERE code = ?", ("newcatyear",)).fetchone():
-            database.execute("INSERT INTO promo_codes VALUES (?, ?, NULL)", ("newcatyear", 15000))
+        promo_columns = {row["name"] for row in database.execute("PRAGMA table_info(promo_codes)")}
+        if "activation_limit" not in promo_columns:
+            database.execute("ALTER TABLE promo_codes ADD COLUMN activation_limit INTEGER")
+        if "deleted_at" not in promo_columns:
+            database.execute("ALTER TABLE promo_codes ADD COLUMN deleted_at TEXT")
+        database.execute("""
+            INSERT OR IGNORE INTO promo_codes (code, amount_kopeks, activation_limit)
+            VALUES ('newcatyear', 15000, NULL)
+        """)
         if "email_confirmed" not in columns:
             database.execute("ALTER TABLE users ADD COLUMN email_confirmed INTEGER")
         if "verification_sent_at" not in columns:
@@ -234,6 +244,16 @@ def create_tables():
                 FOREIGN KEY(order_id) REFERENCES payment_orders(id)
             )
         """)
+        if "access_revoked_at" not in order_columns:
+            database.execute("ALTER TABLE payment_orders ADD COLUMN access_revoked_at TEXT")
+        database.execute("CREATE INDEX IF NOT EXISTS cv_promo_uses ON promo_redemptions(code)")
+        database.execute("CREATE INDEX IF NOT EXISTS cv_latest_notifications ON notifications(user_id,id DESC)")
+        database.execute("CREATE INDEX IF NOT EXISTS cv_recent_orders ON payment_orders(created_at DESC,id DESC)")
+        database.execute("""
+            CREATE INDEX IF NOT EXISTS cv_active_plans_v1
+            ON payment_orders(user_id, kind, status, plan_slug, access_until)
+            WHERE access_revoked_at IS NULL
+        """)
 
 
 def current_user():
@@ -243,14 +263,16 @@ def current_user():
     with get_database() as database:
         user = database.execute("""
             SELECT id, username, email, description, balance_kopeks, created_at,
+                   EXISTS(SELECT 1 FROM profile_avatars WHERE user_id=users.id) AS has_avatar,
+                   (last_seen IS NULL OR last_seen < datetime('now','-60 seconds')) AS touch_seen,
                    CASE WHEN lifetime_access = 1 OR subscription_ends_at > CURRENT_TIMESTAMP
                      OR EXISTS (SELECT 1 FROM payment_orders AS p WHERE p.user_id = users.id
-                       AND p.kind = 'plan' AND p.status = 'paid'
+                       AND p.kind = 'plan' AND p.status = 'paid' AND p.access_revoked_at IS NULL
                        AND (p.plan_slug = 'lifetime' OR p.access_until > CURRENT_TIMESTAMP))
                      THEN 1 ELSE 0 END AS has_client_access
             FROM users WHERE id = ? AND banned = 0 AND session_version = ?
         """, (user_id, session.get("session_version", 0))).fetchone()
-        if user:
+        if user and user["touch_seen"]:
             database.execute("UPDATE users SET last_seen = CURRENT_TIMESTAMP WHERE id = ?", (user_id,))
     if user is None:
         session.clear()
@@ -300,7 +322,7 @@ ADMIN_SECTIONS = {
 }
 ADMIN_LISTS = {
     "promos": """SELECT p.*, (SELECT COUNT(*) FROM promo_redemptions r WHERE r.code = p.code)
-                 AS used FROM promo_codes p ORDER BY p.rowid DESC""",
+                 AS used FROM promo_codes p WHERE p.deleted_at IS NULL ORDER BY p.rowid DESC""",
     "payments": """SELECT id, user_id, kind, amount_kopeks, currency, status, created_at, paid_at
                    FROM payment_orders ORDER BY created_at DESC, id DESC""",
     "logs": "SELECT * FROM admin_log ORDER BY id DESC",
@@ -309,11 +331,11 @@ ADMIN_ACCOUNTS = """
     SELECT u.id, u.username, u.balance_kopeks, u.banned, u.created_at,
            (u.lifetime_access = 1 OR EXISTS (
                SELECT 1 FROM payment_orders WHERE user_id = u.id AND kind = 'plan'
-                 AND status = 'paid' AND plan_slug = 'lifetime'
+                 AND status = 'paid' AND access_revoked_at IS NULL AND plan_slug = 'lifetime'
            )) AS lifetime,
            MAX(COALESCE(u.subscription_ends_at, ''), COALESCE((
                SELECT MAX(access_until) FROM payment_orders WHERE user_id = u.id
-                 AND kind = 'plan' AND status = 'paid'
+                 AND kind = 'plan' AND status = 'paid' AND access_revoked_at IS NULL
            ), '')) AS expires
     FROM users u
 """
@@ -359,6 +381,7 @@ def admin_action():
     check_csrf()
     action = request.form.get("action")
     sections = {"credit": "balances", "debit": "balances", "grant": "subscriptions",
+                "revoke": "subscriptions", "delete_promo": "promos",
                 "ban": "blocks", "unban": "blocks", "promo": "promos"}
     operation = request.form.get("operation", "")
     if action not in sections or not re.fullmatch(r"[a-f0-9]{32}", operation):
@@ -373,6 +396,9 @@ def admin_action():
                 INSERT INTO admin_log (operation, actor_id, target_id, action, detail)
                 VALUES (?, ?, ?, ?, ?)
             """, (operation, user["id"], target, action, detail))
+    except sqlite3.Error:
+        app.logger.exception("Database error during admin action %s", action)
+        flash("Не удалось сохранить изменения. Проверь журнал ошибок сайта.")
     except ValueError as error:
         flash(str(error))
     else:
@@ -388,6 +414,14 @@ def parse_ruble_amount():
 
 
 def apply_admin_action(database, owner, action):
+    if action == "delete_promo":
+        code = request.form.get("code", "").strip()
+        if not database.execute("""
+            UPDATE promo_codes SET deleted_at=CURRENT_TIMESTAMP
+            WHERE code=? AND deleted_at IS NULL
+        """, (code,)).rowcount:
+            raise ValueError("Промокод уже удалён или не найден.")
+        return None, code
     if action == "promo":
         code = request.form.get("code", "").strip().lower()
         limit = request.form.get("limit", type=int)
@@ -395,8 +429,8 @@ def apply_admin_action(database, owner, action):
         if not re.fullmatch(r"[a-z0-9_-]{3,48}", code) or not limit or not 1 <= limit <= 1_000_000:
             raise ValueError("Укажи код из 3–48 латинских букв, цифр, дефисов или подчёркиваний и лимит 1–1 000 000.")
         if database.execute("SELECT 1 FROM promo_codes WHERE code = ?", (code,)).fetchone():
-            raise ValueError("Этот промокод уже существует.")
-        database.execute("INSERT INTO promo_codes VALUES (?, ?, ?)", (code, amount, limit))
+            raise ValueError("Этот код уже использовался. Выбери другое название.")
+        database.execute("INSERT INTO promo_codes (code, amount_kopeks, activation_limit) VALUES (?, ?, ?)", (code, amount, limit))
         return None, f"{code} · {amount / 100:.2f} ₽ · лимит {limit}"
 
     target = request.form.get("target", type=int)
@@ -413,6 +447,16 @@ def apply_admin_action(database, owner, action):
             raise ValueError("Недостаточно средств или превышен лимит баланса.")
         database.execute("UPDATE users SET balance_kopeks = ? WHERE id = ?", (balance, target))
         return target, f"{signed_amount / 100:+.2f} ₽"
+    if action == "revoke":
+        if not account["lifetime"] and account["expires"] <= datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"):
+            raise ValueError("У аккаунта нет действующей подписки.")
+        database.execute("UPDATE users SET lifetime_access=0, subscription_ends_at=NULL WHERE id=?", (target,))
+        database.execute("""
+            UPDATE payment_orders SET access_revoked_at=CURRENT_TIMESTAMP
+            WHERE user_id=? AND kind='plan' AND status='paid' AND access_revoked_at IS NULL
+              AND (plan_slug='lifetime' OR access_until > CURRENT_TIMESTAMP)
+        """, (target,))
+        return target, "Бессрочная" if account["lifetime"] else "До " + account["expires"] + " UTC"
     if action == "grant":
         plan = request.form.get("plan")
         if plan not in PLAN_CATALOG or account["lifetime"]:
@@ -578,7 +622,7 @@ def pally_result():
                 now = datetime.utcnow()
                 previous = database.execute("""
                     SELECT MAX(access_until) FROM payment_orders
-                    WHERE user_id = ? AND kind = 'plan' AND status = 'paid'
+                    WHERE user_id = ? AND kind = 'plan' AND status = 'paid' AND access_revoked_at IS NULL
                 """, (current["user_id"],)).fetchone()[0]
                 manual = database.execute("SELECT subscription_ends_at FROM users WHERE id = ?",
                                           (current["user_id"],)).fetchone()[0]
@@ -692,15 +736,15 @@ def launcher_user():
         return database.execute("""
             SELECT u.id, u.username,
                    (SELECT MAX(access_until) FROM payment_orders AS p
-                     WHERE p.user_id = u.id AND p.kind = 'plan' AND p.status = 'paid') AS paid_access_until,
+                     WHERE p.user_id = u.id AND p.kind = 'plan' AND p.status = 'paid' AND p.access_revoked_at IS NULL) AS paid_access_until,
                    u.subscription_ends_at,
                    CASE WHEN u.lifetime_access = 1 OR EXISTS
                      (SELECT 1 FROM payment_orders AS p WHERE p.user_id = u.id
-                       AND p.kind = 'plan' AND p.plan_slug = 'lifetime' AND p.status = 'paid')
+                       AND p.kind = 'plan' AND p.plan_slug = 'lifetime' AND p.status = 'paid' AND p.access_revoked_at IS NULL)
                      THEN 1 ELSE 0 END AS lifetime_access,
                    CASE WHEN u.lifetime_access = 1 OR u.subscription_ends_at > CURRENT_TIMESTAMP
                      OR EXISTS (SELECT 1 FROM payment_orders AS p WHERE p.user_id = u.id
-                       AND p.kind = 'plan' AND p.status = 'paid'
+                       AND p.kind = 'plan' AND p.status = 'paid' AND p.access_revoked_at IS NULL
                        AND (p.plan_slug = 'lifetime' OR p.access_until > CURRENT_TIMESTAMP))
                      THEN 1 ELSE 0 END AS has_client_access
             FROM launcher_tokens AS t
@@ -1296,7 +1340,7 @@ def pay_for_plan(plan_slug):
         ).fetchone()
         active_orders = database.execute("""
             SELECT MAX(plan_slug = 'lifetime'), MAX(access_until)
-            FROM payment_orders WHERE user_id = ? AND kind = 'plan' AND status = 'paid'
+            FROM payment_orders WHERE user_id = ? AND kind = 'plan' AND status = 'paid' AND access_revoked_at IS NULL
         """, (user["id"],)).fetchone()
         if not account or account["lifetime_access"] or active_orders[0]:
             flash("Покупка недоступна. Проверь доступ в личном кабинете.")
@@ -1366,7 +1410,7 @@ def redeem_promo():
         database.execute("BEGIN IMMEDIATE")
         promo = database.execute("""
             SELECT p.*, (SELECT COUNT(*) FROM promo_redemptions WHERE code = p.code) AS used
-            FROM promo_codes p WHERE p.code = ?
+            FROM promo_codes p WHERE p.code = ? AND p.deleted_at IS NULL
         """, (code,)).fetchone()
         if promo is None:
             flash("Промокод не найден.")
