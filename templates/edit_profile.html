@@ -4,14 +4,70 @@
   <a class="back-link" href="{{ url_for('home') }}">← Вернуться в кабинет</a>
   <div class="page-heading"><span class="eyebrow">Настройки</span><h1>Редактировать профиль</h1></div>
   <section class="form-panel edit-panel">
-    <form method="post" enctype="multipart/form-data">
+    <form id="profile-edit" method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="field-label" for="avatar">Загрузить с устройства</label>
       <input class="text-input" id="avatar" name="avatar" type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg">
-      <p class="muted">PNG, JPG или JPEG, до 3 МБ.</p>
+      <p class="muted">PNG, JPG или JPEG, до 3 МБ и 4096 × 4096 пикселей.</p>
+      <p id="avatar-error" role="alert" hidden></p>
       <label class="field-label" for="description">Описание профиля</label>
       <textarea class="text-input" id="description" name="description" maxlength="180" rows="4" placeholder="Расскажи о себе">{{ user['description'] }}</textarea>
       <button class="primary-button" type="submit">Сохранить изменения</button>
     </form>
   </section>
+<script>
+(() => {
+  const form = document.getElementById('profile-edit');
+  const input = document.getElementById('avatar');
+  const error = document.getElementById('avatar-error');
+  const submit = form.querySelector('button[type=submit]');
+  let pixels;
+  form.addEventListener('formdata', ({formData}) => {
+    if (!pixels) return;
+    formData.delete('avatar');
+    formData.set('avatar_width', pixels.width);
+    formData.set('avatar_height', pixels.height);
+    formData.set('avatar_pixels', new Blob([pixels.data]), 'avatar.rgba');
+  });
+  form.addEventListener('submit', async event => {
+    const file = input.files[0];
+    if (!file) return;
+    event.preventDefault();
+    if (submit.disabled) return;
+    error.hidden = true;
+    submit.disabled = true;
+    input.disabled = true;
+    const url = URL.createObjectURL(file);
+    try {
+      if (file.size > 3 * 1024 * 1024) throw Error();
+      const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+      const png = /\.png$/i.test(file.name) && bytes.join() === '137,80,78,71,13,10,26,10';
+      const jpg = /\.jpe?g$/i.test(file.name) && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+      if (!png && !jpg) throw Error();
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (!w || !h || Math.max(w,h) > 4096) throw Error();
+      const scale = Math.min(1, 256 / Math.max(w,h));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      input.disabled = false;
+      HTMLFormElement.prototype.submit.call(form);
+    } catch {
+      error.textContent = 'Не удалось прочитать файл. Выбери PNG, JPG или JPEG до 3 МБ и 4096 × 4096 пикселей.';
+      error.hidden = false;
+    } finally {
+      pixels = null;
+      URL.revokeObjectURL(url);
+      submit.disabled = input.disabled = false;
+    }
+  });
+})();
+</script>
 {% endblock %}

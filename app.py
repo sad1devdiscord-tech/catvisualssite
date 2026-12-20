@@ -9,6 +9,8 @@ import re
 import smtplib
 import ssl
 import zipfile
+import struct
+import zlib
 from email.message import EmailMessage
 from itsdangerous import URLSafeTimedSerializer, BadData
 import sqlite3
@@ -1178,6 +1180,26 @@ def logout():
     return render_template("auth_screen.html", user=current_user(), mode="logout")
 
 
+def avatar_png(upload, width, height):
+    """Encode only bounded RGBA pixels, never store client-supplied PNG chunks."""
+    if not width or not height or not (1 <= width <= 256 and 1 <= height <= 256):
+        raise ValueError
+    stride = width * 4
+    size = stride * height
+    pixels = upload.stream.read(size + 1)
+    if len(pixels) != size:
+        raise ValueError
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data)))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    rows = b"".join(b"\x00" + pixels[i:i + stride] for i in range(0, size, stride))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
 @app.route("/profile/edit", methods=["GET", "POST"])
 def edit_profile():
     user, redirect_response = require_user()
@@ -1194,12 +1216,20 @@ def edit_profile():
         if len(description) > 180:
             flash("Описание не должно быть длиннее 180 символов.")
             return redirect(url_for("edit_profile"), code=303)
-        if upload and upload.filename:
+        pixels = request.files.get("avatar_pixels")
+        if pixels is not None:
+            try:
+                image = avatar_png(pixels, request.form.get("avatar_width", type=int),
+                                   request.form.get("avatar_height", type=int))
+            except ValueError:
+                flash("Не удалось прочитать аватарку. Выбери изображение ещё раз.")
+                return redirect(url_for("edit_profile"), code=303)
+        elif upload and upload.filename:
             try:
                 from PIL import Image, ImageOps
             except ImportError:
-                app.logger.error("Pillow is required for profile avatars")
-                flash("Загрузка аватарок временно недоступна.")
+                app.logger.warning("Avatar requires browser conversion when Pillow is unavailable")
+                flash("Включи JavaScript и обнови страницу для загрузки аватарки.")
                 return redirect(url_for("edit_profile"), code=303)
             try:
                 formats = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG"}
