@@ -294,6 +294,47 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
         faces.push([(p[2]+r[2])/2,p,q,r,s,'rgb('+[16,8,0].map(n=>Math.round((color>>n&255)*light)).join(',')+')']);
       }
     }
+        function accessory(id) {
+            if (id == 1) {
+                box(0.0, -8.65, 0.0, 9.7, 0.5, 1.6, INK);
+                for (const side of SIDES) {
+                    box(side * 4.65, -6.0, 0.0, 0.5, 5.6, 1.5, INK);
+                    box(side * 4.95, -3.45, 0.0, 1.45, 3.55, 3.2, EDGE);
+                    box(side * 5.72, -3.45, 0.0, 0.28, 2.7, 2.45, accent);
+                    box(side * 5.91, -3.45, 0.0, 0.18, 1.8, 1.55, INK);
+                }
+            }
+            if (id == 2) {
+                const frame = accent;
+                box(0.0, -3.45, -4.76, 1.4, 0.3, 0.25, frame);
+                for (const side of SIDES) {
+                    box(side * 2.15, -3.5, -4.75, 3.25, 1.98, 0.3, frame);
+                    box(side * 2.15, -3.5, -4.94, 2.87, 1.57, 0.17, INK);
+                    box(side * 2.15 - 0.78, -3.9, -5.04, 0.66, 0.22, 0.12, ICE);
+                    box(side * 4.05, -4.15, -4.75, 0.91, 0.38, 0.3, frame);
+                    box(side * 4.55, -4.15, -2.45, 0.34, 0.38, 4.9, frame);
+                }
+            }
+            if (id == 3) {
+                box(0.0, 0.27, 0.0, 9.3, 1.65, 6.8, accent);
+                box(0.0, -0.48, 0.0, 9.5, 0.52, 7.0, ICE);
+                m.push();
+                move(3.35, 0.48, 3.6);
+                turn(13 + 9 * Math.sin(time * .12));
+                box(0.0, 3.0, 0.0, 1.9, 6.0, 0.48, accent);
+                box(0.0, 5.35, 0.0, 2.0, 0.48, 0.56, ICE);
+                m.pop();
+            }
+            if (id == 4) {
+                const z = -2.75;
+                for (const side of SIDES) {
+                    box(side * 1.1, 1.35, z, 1.5, 1.25, 0.6, accent);
+                    box(side * 1.85, 1.35, z, 0.55, 1.95, 0.6, accent);
+                }
+                box(0.0, 1.35, z - 0.2, 1.0, 1.15, 0.8, INK);
+            }
+        }
+
         function hat(style){
             if(style==4){
                 box(0,-8,0,9.5,2,9.5,INK); box(0,-9.6,0,8,1.3,8,accent);
@@ -459,10 +500,12 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
       }
       box(0,6,0,8,12,4,INK);box(0,6,-2.05,.5,12,.2,accent);
       m.push();hat(wear[0]);m.pop();pet(wear[1]);back(wear[2]);
+      for(let n=1;n<=4;n++)if(wear[n+2])accessory(n);
     }else if(group===0){move(0,10,0);hat(id)}
     else if(group===1){move(9,2-Math.sin(time*.12)*.65,1);pet(id)}
+    else if(group===3){move(0,[0,4,3.5,-2,-1.35][id],id===2?4:id===4?2.75:0);accessory(id)}
     else{move(0,id===1?0:-5,-5);back(id)}
-    const scale=canvas.width/(wear?42:group===0?18:group===1?13:id===1?44:28);
+    const scale=canvas.width/(wear?42:group===3?(id===4?6:15):group===0?18:group===1?13:id===1?44:28);
     c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,canvas.width,canvas.height);
     c.setTransform(scale,0,0,scale,canvas.width/2,canvas.height/2);
     c.lineWidth=.5/scale;
@@ -475,9 +518,10 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
   const catalog=[
     ['Корона Цилиндр Ушки Кепка Чародей Нимб','crown top_hat cat_ears cap wizard halo',[79,65,50,59,89,69]],
     ['Кот Лиса Дух Заяц Дракон Пчела','cat fox spirit bunny dragon bee',[79,89,69,75,99,79]],
-    ['Крылья Катаны Рюкзак Колчан Ракета Щит','wings katanas backpack quiver rocket shield',[120,99,69,89,79,65]]
+    ['Крылья Катаны Рюкзак Колчан Ракета Щит','wings katanas backpack quiver rocket shield',[120,99,69,89,79,65]],
+    ['Наушники Очки Шарф Бабочка','headphones glasses scarf bow_tie',[89,69,99,59]]
   ];
-  const wear=[0,0,0],avatar=[-8,20,0],owned=new Set(),tiles=$('#tiles');
+  const wear=Array(7).fill(0),avatar=[-8,20,0],owned=new Set(),tiles=$('#tiles');
   const resetAngle=g=>[-15.47,g===2?153.55:-26.36,0];
   const angles=catalog.map((_,g)=>Array.from({length:6},()=>resetAngle(g)));
   let category=0,finish=0;
@@ -505,22 +549,25 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
   rotate($('#avatar'),avatar,avatar.slice());
   function list(){
     tiles.replaceChildren();
+    tiles.style.gridTemplateColumns=category===3?'repeat(2,minmax(0,1fr))':'';
+    const selected=i=>category===3?Boolean(wear[i+3]):wear[category]===i+1;
     const [names,ids,prices]=catalog[category];
     names.split(' ').forEach((name,i)=>{
       const tile=document.createElement('button');
       tile.innerHTML='<canvas width="256" height="256"></canvas>'+name+'<small>'+
         (owned.has(ids.split(' ')[i])?'Куплено':prices[i]+' р.')+'</small>';
-      tile.setAttribute('aria-pressed',String(wear[category]===i+1));
+      tile.setAttribute('aria-pressed',String(selected(i)));
       rotate(tile.firstChild,angles[category][i],resetAngle(category));
       tile.onclick=()=>{
-        wear[category]=wear[category]===i+1?0:i+1;
+        if(category===3)wear[i+3]=!wear[i+3];
+        else wear[category]=selected(i)?0:i+1;
         avatar[1]=category===2?160:20;
-        [...tiles.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(wear[category]===j+1)));
+        [...tiles.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(selected(j))));
       };
       tiles.append(tile);
     });
   }
-  group('#parts',['Шляпы','Питомцы','Спина'],0,i=>{category=i;list()});
+  group('#parts',['Шляпы','Питомцы','Спина','Аксессуары'],0,i=>{category=i;list()});
   group('#finish',['Тема','Лёд','Сакура','Янтарь'],0,i=>finish=i);
   $('#clear').onclick=()=>{wear.fill(0);list()};
   $('#refresh').onclick=async()=>{
@@ -534,7 +581,7 @@ ${['Effects','World','Cosmetics','Utilities'].map(n=>'<button disabled>'+n+'</bu
       for(const img of doc.querySelectorAll('.wardrobe-grid article:has(.collected) img')){
         owned.add(img.getAttribute('src').split('/').pop().split('.')[0]);
       }
-      note.textContent='В коллекции '+owned.size+' из 18 · Примерка на сайте';
+      note.textContent='В коллекции '+owned.size+' из '+catalog.reduce((sum,c)=>sum+c[2].length,0)+' · Примерка на сайте';
     }catch{owned.clear();note.textContent='Чтобы увидеть покупки, войдите на сайт.'}
     list();
   };
