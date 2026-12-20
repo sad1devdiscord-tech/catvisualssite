@@ -1516,6 +1516,10 @@ def sell_community_product(kind):
 
 # Stable item identifiers shared with the client. Prices are in whole rubles.
 COSMETIC_GROUPS = {
+    "Аксессуары": [
+        ("headphones", "Наушники", 89, True), ("glasses", "Очки", 69, True),
+        ("scarf", "Шарф", 99, True), ("bow_tie", "Бабочка", 59, True),
+    ],
     "Головные уборы": [
         ("crown", "Корона", 79, False), ("top_hat", "Цилиндр", 65, False),
         ("cat_ears", "Кошачьи ушки", 50, False), ("cap", "Кепка", 59, True),

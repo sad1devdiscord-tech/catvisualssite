@@ -25,7 +25,7 @@
 <div class="wardrobe-head page-heading"><h1>Косметика</h1>
 <div class="wardrobe-actions"><strong>{{ user.balance_kopeks // 100 }},{{ '%02d' % (user.balance_kopeks % 100) }} ₽</strong>
 <a class="secondary-button" href="{{ url_for('topup') }}">Пополнить баланс</a></div></div>
-<p class="wardrobe-note">В коллекции {{ owned|length }} из 18. Покупки сохраняются в аккаунте. После покупки откройте в клиенте Настройки → Косметика, нажмите «Обновить» и выберите предмет.</p>
+<p class="wardrobe-note">В коллекции {{ owned|length }} из {{ groups.values() | map("length") | sum }}. Покупки сохраняются в аккаунте. После покупки откройте в клиенте Настройки → Косметика, нажмите «Обновить» и выберите предмет.</p>
 {% for group, items in groups.items() %}
 <h2>{{ group }}</h2><div class="wardrobe-grid">
 {% for slug,name,price,fresh in items %}
